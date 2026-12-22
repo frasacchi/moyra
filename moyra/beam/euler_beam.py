@@ -347,4 +347,6 @@ class EulerChebyshevBeam:
                 d[j] = 1e-7
                 J[:, j] = ((self.elastic(q + d)[1] - Q_fun(q + d)) - (self.elastic(q - d)[1] - Q_fun(q - d))) / 2e-7
             q = q - np.linalg.solve(J, res)
+        else:
+            raise RuntimeError(f"solve_static: no convergence in {maxit} iterations (residual {np.linalg.norm(res):.2e})")
         return q

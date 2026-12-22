@@ -16,6 +16,21 @@ import scipy.linalg as sla
 from .bodies import GroundBody
 
 
+def udwadia_kalaba(M, F, A, b):
+    """Constrained acceleration of ``M u_dot = F`` subject to ``A u_dot = b`` (paper eqs. 34-36).
+
+    Returns ``(u_dot, F_c)`` with the constraint force ``F_c = M (u_dot - M^-1 F)``.  The pseudo-inverse admits redundant
+    constraint rows.
+    """
+    R = np.linalg.cholesky(M).T  # M = R^T R
+    a = sla.solve_triangular(R, sla.solve_triangular(R, F, trans="T"))
+    if A.shape[0] == 0:
+        return a, np.zeros_like(a)
+    C = sla.solve_triangular(R, A.T, trans="T").T  # A R^-1
+    z = np.linalg.pinv(C, rcond=1e-12) @ (b - A @ a)
+    return a + sla.solve_triangular(R, z), R.T @ z
+
+
 class MultibodySystem:
     def __init__(self, bodies, joints, alpha=0.0):
         self.bodies = [b for b in bodies if not isinstance(b, GroundBody)]
@@ -67,6 +82,17 @@ class MultibodySystem:
         return np.vstack(rows) if rows else np.zeros((0, self.NU))
 
     # ------------------------------------------------------------------ dynamics
+    def kinematics(self, y):
+        """``(x_dot, theta_dot)`` of the state ``y`` (kinematic equations only)."""
+        xs, th, us = self.split(y)
+        x_dot = [b.xdot(xs[i], us[i]) for i, b in enumerate(self.bodies)]
+        th_dot = np.zeros(self.NT)
+        for k, j in enumerate(self.rev):
+            xA, uA = self._xu(j.A, xs, us)
+            xB, uB = self._xu(j.B, xs, us)
+            th_dot[k] = j.hinge_rate(xA, xB, uA, uB)[0]
+        return np.concatenate([*x_dot, th_dot])
+
     def rhs(self, t, y):
         xs, th, us = self.split(y)
         M = np.zeros((self.NU, self.NU))
@@ -95,8 +121,6 @@ class MultibodySystem:
                     Q[self.ou[i] : self.ou[i + 1]] -= JwA.T @ (m * a)
         x_dot = np.concatenate([b.xdot(xs[i], us[i]) for i, b in enumerate(self.bodies)])
         u = np.concatenate(us)
-        # unconstrained acceleration
-        a_free = np.linalg.solve(M, Q - f)
         A = self.constraint_matrix(xs)
         if A.shape[0]:
             eps = 1e-6
@@ -105,12 +129,9 @@ class MultibodySystem:
             split = lambda v: [v[self.ox[i] : self.ox[i + 1]] for i in range(len(self.bodies))]
             Adot_u = (self.constraint_matrix(split(xp)) - self.constraint_matrix(split(xm))) @ u / (2 * eps)
             b_rhs = -Adot_u - self.alpha * (A @ u)
-            R = np.linalg.cholesky(M).T  # M = R^T R
-            C = sla.solve_triangular(R, A.T, trans="T", lower=False).T  # A R^-1
-            corr = sla.solve_triangular(R, np.linalg.pinv(C) @ (b_rhs - A @ a_free), lower=False)
-            u_dot = a_free + corr
         else:
-            u_dot = a_free
+            b_rhs = np.zeros(0)
+        u_dot, _ = udwadia_kalaba(M, Q - f, A, b_rhs)
         return np.concatenate([x_dot, th_dot, u_dot])
 
     # ------------------------------------------------------------------ helpers
@@ -124,7 +145,7 @@ class MultibodySystem:
         u = np.concatenate(us)
         if A.shape[0]:
             Minv_At = np.linalg.solve(M, A.T)
-            u = u - Minv_At @ np.linalg.solve(A @ Minv_At, A @ u)
+            u = u - Minv_At @ np.linalg.lstsq(A @ Minv_At, A @ u, rcond=1e-12)[0]  # lstsq: redundant rows allowed
         us = [u[self.ou[i] : self.ou[i + 1]] for i in range(len(self.bodies))]
         return self.pack(xs, th, us)
 

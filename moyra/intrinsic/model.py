@@ -30,9 +30,9 @@ from .chain import quaternion_rotation
 def lambdify_plain(args, expr, cse=False):
     """``sympy.lambdify`` with sympy's own printer.
 
-    ``import moyra`` monkey-patches ``_EvaluatorPrinter.doprint`` (``lambdify_extension``);
-    that patch is currently incomplete (undefined ``func_body``/``arg_list``) and breaks every
-    ``lambdify`` call, so the numeric path here restores the original printer temporarily.
+    ``import moyra`` wraps ``_EvaluatorPrinter.doprint`` with common-subexpression elimination
+    (``lambdify_extension``); the numeric engines choose ``cse`` themselves, so the original printer is
+    restored for the duration of the call.
     """
     from sympy.utilities.lambdify import _EvaluatorPrinter
 

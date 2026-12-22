@@ -362,9 +362,7 @@ class IntrinsicFFWTSymbolic:
         n = self.n
         sub = self.substitutions()
         Us = sym.symbols(f"u_0:{2 * n}")
-        rep = {**{self.p.qd[i]: Us[n + i] for i in range(n)}, **{self.p.q[i]: Us[i] for i in range(n)}}
-
-        rep_all = {**{sym.Symbol if False else k: float(v) for k, v in sub.items()},
+        rep_all = {**{k: float(v) for k, v in sub.items()},
                    **{self.p.qd[i]: Us[n + i] for i in range(n)}, **{self.p.q[i]: Us[i] for i in range(n)}}
 
         def prep(expr):

@@ -12,7 +12,7 @@ behaviour is kept, so the patch can never make a ``lambdify`` call fail that wor
 
 import inspect
 
-from sympy import Symbol, cse
+from sympy import Basic, MatrixBase, NDimArray, Symbol, cse
 
 
 class _SymbolIterator:
@@ -39,6 +39,9 @@ def make_doprint(original):
         if cses:
             return original(self, funcname, args, expr, cses=cses)
         if not accepts_cses:  # older sympy: no hook for CSE, use the plain printer
+            return original(self, funcname, args, expr)
+        if not isinstance(expr, (Basic, MatrixBase, NDimArray, list, tuple)):
+            # strings, dicts, ...: cse() would iterate over them and return something else than the expression
             return original(self, funcname, args, expr)
         try:
             replacements, reduced = cse(expr, symbols=_SymbolIterator())

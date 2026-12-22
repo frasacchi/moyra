@@ -10,6 +10,12 @@ class ReferenceFrame(BaseReferenceFrame):
 
     @classmethod
     def EulerParameters(cls,R,theta):
+        """Frame with the four Euler parameters ``theta = (e0, e1, e2, e3)`` as orientation coordinates.
+
+        ``A`` is a rotation matrix only on the unit sphere ``theta . theta = 1`` (for any other norm it is the rotation
+        scaled by ``theta . theta``); moyra does not enforce the constraint, so a model that integrates these
+        coordinates must add :meth:`unit_norm_constraint` (or normalise ``theta`` after every step).
+        """
         G = sym.Integer(2)*sym.Matrix([[-theta[1],theta[0],-theta[3],theta[2],],
                                         [-theta[2],theta[3],theta[0],-theta[1],],
                                         [-theta[3],-theta[2],theta[1],theta[0],]])
@@ -18,6 +24,12 @@ class ReferenceFrame(BaseReferenceFrame):
                                         [-theta[3],theta[2],-theta[1],theta[0],]])
         A = (sym.Rational(1,2)*G)*(sym.Rational(1,2)*Gb).T                                        
         return cls(theta,A,R,G,Gb)
+
+    @staticmethod
+    def unit_norm_constraint(theta):
+        """Holonomic constraint ``theta . theta - 1 = 0`` of the Euler parameters."""
+        th = sym.Matrix([*theta])
+        return (th.T*th)[0] - 1
 
     @classmethod
     def EulerAnglesXYZ(cls,R,theta):
@@ -54,22 +66,16 @@ class ReferenceFrame(BaseReferenceFrame):
         return sym.simplify(sym.BlockMatrix(Jb).as_explicit())
     
     def PuesdoSpatialFrame(self):
-        return ReferenceFrame( self.theta.copy(),sym.eye(3),
-                                self.t.copy(),sym.zeros(3,len(self.theta)),
-                                sym.zeros(3,len(self.theta)))
+        return ReferenceFrame(self.theta.copy(),sym.eye(3),self.R.copy(),self.G.copy(),self.Gb.copy())
 
     def simplify(self):
-        return ReferenceFrame(self.theta.copy(),sym.simplify(self.R),
-                                sym.simplify(self.t),
-                                sym.simplify(self.G),
-                                sym.simplify(self.Gb))
+        return ReferenceFrame(self.theta.copy(),sym.simplify(self.A),sym.simplify(self.R),
+                                sym.simplify(self.G),sym.simplify(self.Gb))
 
-    def subs(self,*args):  
-        return ReferenceFrame(self.theta.subs(*args),self.R.subs(*args),
-                                self.t.subs(*args),self.G.subs(*args),
-                                self.Gb.subs(*args))
+    def subs(self,*args):
+        return ReferenceFrame(self.theta.subs(*args),self.A.subs(*args),self.R.subs(*args),
+                                self.G.subs(*args),self.Gb.subs(*args))
 
-    def msubs(self,*args):  
-        return ReferenceFrame(me.msubs(self.theta,*args),me.msubs(self.R,*args),
-                                me.msubs(self.t,*args),me.msubs(self.G,*args),
-                                me.msubs(self.Gb,*args))
+    def msubs(self,*args):
+        return ReferenceFrame(me.msubs(self.theta,*args),me.msubs(self.A,*args),me.msubs(self.R,*args),
+                                me.msubs(self.G,*args),me.msubs(self.Gb,*args))

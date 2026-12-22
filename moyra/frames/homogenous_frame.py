@@ -89,7 +89,7 @@ class HomogenousFrame(BaseReferenceFrame):
     def PuesdoSpatialFrame(self):
         E = self.E.copy()
         E[:3,:3] = sym.eye(3)
-        return HomogenousFrame(self.q, E)
+        return HomogenousFrame(E)
     
     def Rotate(self,A):
         H = sym.eye(4)

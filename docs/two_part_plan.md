@@ -1,0 +1,118 @@
+# MOYRA: two-part work -- status and results (2026-12-17)
+
+Companion to `docs/eom_report/moyra_eom_report.tex` (theory and comparison with FENIAX/MBDyn).
+Everything below is covered by tests in `tests/` (`pytest tests`); nothing is committed.
+
+## Part 1 -- EoM from mode shapes + hinged rigid bodies (FENIAX intrinsic wing)   **done (M1-M6)**
+
+`moyra/intrinsic/`:
+
+| file | content |
+|---|---|
+| `body.py` | `IntrinsicModalBody`: `Omega, Gamma1, Gamma2`, node velocity modes, modal damping, nodal loads (wing weight), FENIAX loader |
+| `chain.py` | `StrainChain`: numpy port of FENIAX's strain-integrated node frames/positions (exact exponential-map chain), quaternion helpers |
+| `attachment.py` | `HingedRigidBody`: frame chain `Tr . Rot(axis, +-th) . R0 . Tr`, full 6x6 body mass option, hinge spring/damper, wrench hook |
+| `model.py` | `QuasiVelocityModel`: Jourdain/quasi-velocity EoM, free base (quaternion), numeric engine + symbolic export |
+| `symbolic.py` | `IntrinsicFFWTSymbolic`: **parametric symbolic set** (`ModelSymbol`/`ModelMatrix` parameters) + MATLAB class export; `values_from_body` |
+
+Verification (all passing):
+
+| check | result |
+|---|---|
+| composite mass matrix vs moyra Lagrangian (both fold signs, hinge offset, full inertia) | exact (1e-10) |
+| hinged body alone vs moyra Lagrangian pendulum incl. gravity, flared axis, products of inertia | exact (1e-9) |
+| energy conservation of coupled wing + hinge; damping dissipates | 1e-8 |
+| BUG wing (50 FEM modes) + rigid tip, P16 flare +20 deg: fold pair | **1.9292 / 2.0168 Hz** vs Nastran 1.928 / 2.016 (full-FEM cross-product eigenproblem 1.9278 / 2.0153) |
+| FENIAX node frames/positions reproduced by the numpy chain | 3e-16, orthonormal 4e-16 |
+| **soft-wing FFWT, 20 modes**, release under gravity, 2 s | vs FENIAX same modes: theta 0.002 deg, wing tip 1e-5 m; vs MBDyn theta error 2.4143 deg (FENIAX 2.4142 deg) |
+| **soft-wing FFWT, 60 modes** | vs MBDyn: theta **0.222 deg**, wing tip 1.17 mm, tip end 2.28 mm (FENIAX: 0.210 deg, 1.07 mm, 2.19 mm) |
+| free rigid body: analytic torque-free precession, conserved L, P; free fall with rotated base | 1e-8 |
+| free wing + hinged tip: linear & angular momentum and energy conserved | 1e-8 (mutation-tested: wrong `ad` sign, dropped `Jdot`, wrong quaternion rate are all detected) |
+| modal damping vs analytic damped oscillator; external wrench vs Lagrangian `Q = J_b^T W` | 1e-9 |
+| symbolic parametric set == numeric engine (Gamma terms, damping, gravity, wing weight, node rotation, L/R mirror) | 1e-9 |
+| generated MATLAB class (`get_M, get_f, get_kin, get_fwt_*`, KE, PE) evaluated in MATLAB R2025b vs Python | **1e-15** (`tests/matlab_roundtrip_check.py`) |
+
+Notebook: `Examples/intrinsic_2wings_FWT_symbolic_set.ipynb` -- same workflow as `RC_ROM2-2wings-PopularReleaseVarCorrected.ipynb`
+(parameters -> frames -> equations -> helper functions -> MATLAB class); executed, outputs stored.  The symbolic set is exact in the
+wing dynamics and FWT dynamics; hinge-node maps and wing weight are first order in `q2`, so it is accurate for small/moderate
+deflection (discrepancy to the numeric engine falls 100x per 10x amplitude; fold-angle diff 0.005 deg at 10 % gravity, 2.6 deg of a
+52 deg range at 1 g).  Use `QuasiVelocityModel` (exact frame chain) for large deflection.
+
+Known limits: wing weight / node maps linearised in the symbolic set; no aerodynamics (wrench hook + `get_fwt_Q_*` only); wing
+modes of a free-flying wing with elastic modes were verified through rigid modes only.
+
+## Part 2 -- exact Euler-angle Chebyshev beam + the paper's multibody layer   **P2.1-P2.3 and the floating-frame beam done, P2.4 (aerodynamics) not**
+
+`moyra/beam/` (clamped beam; sympy-derived per-section tensors, numpy Gauss-quadrature assembly):
+`shapes.py` (Chebyshev x cubic envelope, `B(0)=0`, `B(L)=(-1)^(k-1)`), `section.py` (E, kappa, omega-map, K = N^T E I E^T N and
+their angle derivatives), `euler_beam.py` (`M(q)`, `f(q,qd)`, `U`, gravity, tip kinematics, statics, linear modes).
+`moyra/multibody/`: `bodies.py` (beam, quaternion rigid body, ground), `joints.py` (spherical / revolute with flare and deformed
+tip triad / clamp, hinge offset, spring/damper), `system.py` (Udwadia-Kalaba, `Phi_v_dot = -alpha Phi_v`), `analysis.py`
+(equilibrium, Jacobian, eigenvalues for continuation).
+
+| check | result |
+|---|---|
+| paper eqs 5-6, 13, 17 vs toolbox `get_E_WE`, `get_kappa_group1`, `get_varTheta_group1` | omega-map columns identical; `E` orthonormal; `kappa = vee(E^T E')` |
+| cantilever frequencies vs Euler-Bernoulli (6 shapes) | mode 1/2: **2e-8 / 9e-6** relative, mode 3: 0.3 % |
+| large-deflection tip position vs exact elastica (scipy BVP), `alpha = FL^2/EI` = 1, 2.5 | < 2e-4 L |
+| `f(q,qd)` equals the Christoffel terms of `M(q)`; free vibration of a 3-D beam conserves energy | 1e-6 / 1e-8 |
+| U-K layer: rigid double pendulum, ground hinge + 3-D flared hinge vs moyra Lagrangian | theta 1e-6, constraint residual 1e-8; velocity feedback damps inconsistent initial velocity |
+| **FFWT soft wing, only 8 beam coordinates** (4 bend, 2 chordwise, 2 twist) + flared sprung hinge, 2 s | vs MBDyn: theta **0.214 deg**, wing tip 1.03 mm, tip end 1.79 mm, velocity residual 1e-10 -- the accuracy FENIAX needs 60 FEM modes for |
+| same with 12 coordinates | theta 0.137 deg, wing tip 0.90 mm, tip end 1.61 mm |
+| equilibrium + linearisation (explicit ODE, redundant states as zero eigenvalues) | residual 1e-8; stable; 1st frequency in the expected range |
+
+### Floating-frame (free-free) beam   **done** (`EulerChebyshevBeam.floating_matrices/mass_force_floating`, `multibody.FloatingBeamBody`)
+
+Rigid root frame (`x = (r0, quaternion, q)`, `u = (v0, w0, q_dot)`) + the same Euler-angle shapes; `M(q)` and `dM/dq_k` assembled from
+`J_t = [I, -p^, P]`, `J_r = [0, I, N B]`, `Theta = E I E^T`; Euler-Poincare equations
+`M nu_dot + M_dot nu - [ad^T (M nu)_{0:6}; 1/2 nu^T dM/dq_k nu] + [0; dU/dq] = Q`.  Joint anchors `at="root"` / `at="tip"`
+(`Joint(..., anchorA={"at": "tip"})`); `BeamBody` accepts `at="root"` too (fixed point).  `tests/test_beam_floating.py`:
+
+| check | result |
+|---|---|
+| `dM/dq` vs finite differences; `q_dot` block and Coriolis force vs clamped beam | 8e-11; machine precision |
+| undeformed beam == straight rod (`m`, `-m c^`, `J_root`) | 1e-12 |
+| free-free bending spectrum vs Euler-Bernoulli (8 shapes), 6 rigid zeros | 7e-10, 1.8e-5, 6.6e-4 |
+| free-free torsion spectrum (5 shapes) | 5.8e-6, 1.1e-3 |
+| free flight (deformed, spinning): energy, linear/angular momentum | 1e-9 (integrator tol.); mutants (no / wrong-sign `ad`, scaled `dM`) detected (0.26 / 0.58 / 0.17) |
+| free fall: centre of mass is the parabola | 1e-10 m |
+| `clamp` joint on the floating root == clamped beam (gravity release, `|q|` to 0.38) | 2e-10 |
+| beam A clamped to ground + beam B clamped to A's tip == one beam of length 2L | f1..f3: 2.4e-6, 8.6e-6, 1.3e-4 |
+| flared sprung hinge + rigid tip on a floating wing (clamp joint) == clamped formulation (theta to 13 deg) | 2e-12 |
+
+Not done: the paper's unsteady lifting-line aerodynamics (P2.4), symbolic closed-form export of the beam (the section tensors are
+symbolic; the beam assembly is numeric), mean-axis/free-free mode-shape reduction of the floating beam.
+
+## Hygiene (review defects)   **done**
+| item | where | status |
+|---|---|---|
+| D1 `ModalElement.M` indexing | `moyra/elements/modal_element.py` | fixed, `tests/test_elements.py` |
+| `lambdify` monkey patch (undefined names) | `moyra/lambdify_extension.py`, `moyra/__init__.py` | rewritten: wraps sympy's printer, CSE via `cses=`, falls back to plain sympy |
+| D2-D9, D11 notebook defects | `Examples/build_fixed_2wings_notebook.py` -> `RC_ROM2-2wings-PopularReleaseVarCorrected_fixed.ipynb` (next to the original; original untouched) | fixed, `tests/test_notebook_fixed.py` (45 s setup) |
+| D8 extra: commented RHS hinge spring pointed at the LHS coordinate (`q[Modes+1]`) | same | fixed behind `HINGE_SPRING_DAMPER` |
+| D10 inner-wing gravity / modal damping | -- | not changed (needs wing mass distribution / damping data) |
+| D12 Euler parameters unit norm; `ReferenceFrame.simplify/subs/msubs/PuesdoSpatialFrame` called non-existing signatures | `moyra/frames/reference_frame.py` | documented, `unit_norm_constraint`, repaired; `tests/test_reference_frame.py` |
+| `HomogenousFrame.PuesdoSpatialFrame` wrong constructor call | `moyra/frames/homogenous_frame.py` | fixed |
+| old tests `test_Homogenous.py`, `test_elements.py` | `tests/` | rewritten for the current API (real assertions) |
+
+The same D2/D5 patterns exist in the sibling notebooks (`RC_ROM2-2wings-finalRelease*.ipynb`, `...PopularReleaseVar*.ipynb`,
+`...Locked-*.ipynb`, `...RollCorrected.ipynb`); only the `...VarCorrected` notebook was reviewed and rebuilt.
+
+## Findings made on the way
+1. FENIAX P17 flare-sign change left `K` and the quoted fold frequencies stale: P16 (Nastran) used flare +20 deg, `K = 465.391`
+   tuned for a 2 Hz rigid-support fold; commit 38d9b41 set -20 deg but kept `K`; with the BUG tip direction the fold mode is then
+   1.67 Hz, not ~1.94 Hz.  moyra reproduces both cases and matches Nastran at +20 deg to 0.07 %.
+2. moyra's global `lambdify` monkey-patch was broken (`lambdify_extension.doprint`: undefined `func_body`/`arg_list`); every
+   `sympy.lambdify` after `import moyra` failed.  Now fixed (see Hygiene); `intrinsic.model.lambdify_plain` still restores sympy's own
+   printer locally for the numeric engines.
+3. `ModalElement.M` indexing defect and the notebook defects: fixed (see Hygiene and the report, Appendix B).
+4. On recent sympy `Matrix * ModelMatrix` and `np.diag(...) * ModelVector` fail (`__new__` missing `size`/`length`): all new code
+   converts to plain `sympy.Matrix` before arithmetic.
+
+## Git
+Nothing is committed.  New: `moyra/intrinsic/`, `moyra/beam/`, `moyra/multibody/`, `tests/test_intrinsic*.py`, `tests/test_beam*.py`,
+`tests/test_multibody_uk.py`, `tests/test_notebook_fixed.py`, `tests/test_reference_frame.py`, `tests/ffwt_*.py`, `tests/data/`,
+`tests/matlab_roundtrip_check.py`, `Examples/intrinsic_2wings_FWT_symbolic_set.ipynb`, `Examples/build_fixed_2wings_notebook.py`, `docs/`.
+Edited: `moyra/__init__.py`, `moyra/lambdify_extension.py`, `moyra/elements/modal_element.py`, `moyra/frames/{reference_frame,homogenous_frame}.py`,
+`tests/test_Homogenous.py`, `tests/test_elements.py`.  Outside the repo: `RC_ROM2-2wings-PopularReleaseVarCorrected_fixed.ipynb` (next to the
+original).  Your local changes (`nonlinear_element.py`, `export_modal_dlm.py`) are untouched.

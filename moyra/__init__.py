@@ -7,8 +7,11 @@ from .numeric_model import NumericModel
 from . import frames as frames
 from . import elements as elements
 from . import forces as forces
+from . import intrinsic as intrinsic
 
 # monkey patch lambdify to use common sub expression reduction
 from sympy.utilities.lambdify import _EvaluatorPrinter
-from .lambdify_extension import doprint
-_EvaluatorPrinter.doprint = doprint
+from .lambdify_extension import make_doprint
+if not hasattr(_EvaluatorPrinter, "_orig_doprint"):  # keep sympy's own printer (code that needs it can restore it); patch once
+    _EvaluatorPrinter._orig_doprint = _EvaluatorPrinter.doprint
+    _EvaluatorPrinter.doprint = make_doprint(_EvaluatorPrinter._orig_doprint)

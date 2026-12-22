@@ -1,0 +1,11 @@
+[1] Hessian-of-T route == Jacobian route (M_thth): True
+[2] M_thth - a^T J_h a = 0
+[3] U - (-m g z_com) = 0
+[4] outboard unit vector after fold q=0.4 (z down): z = -0.372 -> tip UP
+[5] LHS point == y-mirror of RHS point (qL = qR): True
+[6] A^T A == (1+|phi|^2) I - phi phi^T: True
+[6] det A - (1 + |phi|^2) = 0
+[7] Cayley map orthonormal, R^T R - I = True
+[8] ModalElement(RHS).M diagonal: [M_0, M_2, M_4, M_6, M_8, M_10, 0] ...
+[8] expected: M_0 at [0,0], M_2 at [2,2], M_4 at [4,4], ...  -> BUG if M_2 sits at [1,1]
+[8] kinetic energy: M_0*Derivative(q0(t), t)**2/2 + M_10*Derivative(q5(t), t)**2/2 + M_2*Derivative(q1(t), t)**2/2 + M_4*Derivative(q2(t), t)**2/2 + M_6*Derivative(q3(t), t)**2/2 + M_8*Derivative(q4(t), t)**2/2

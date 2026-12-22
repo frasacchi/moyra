@@ -61,10 +61,15 @@ class ModalElement(BaseElement):
     @property
     @cache
     def M(self):
-        M = sym.zeros(len(self.q))
-        idx = [i for i,val in enumerate(self.q_f) if val in self.q]
-        for i in idx:
-            M[i,i] = self.M_trace[i]
+        """Diagonal generalised mass: ``M_trace[k]`` sits on the position, *in the full coordinate list* ``q``, of the
+        modal coordinate ``q_f[k]`` (``q_f`` may be any subset of ``q``, e.g. one wing's modes).  Modal coordinates
+        that are not part of ``q`` carry no kinetic energy here, as before."""
+        q_list = list(self.q)
+        M = sym.zeros(len(q_list))
+        for k, coord in enumerate(self.q_f):
+            if coord in q_list:
+                i = q_list.index(coord)
+                M[i, i] = self.M_trace[k]
         return M
 
     def _trigsimp(self,expr):

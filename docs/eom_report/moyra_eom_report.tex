@@ -1,0 +1,813 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,bm,mathtools}
+\usepackage{booktabs,array,tabularx,longtable}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit}
+\usepackage[hidelinks,pdfauthor={},pdftitle={MOYRA equations of motion report}]{hyperref}
+
+\setlist{itemsep=2pt,topsep=4pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+
+% ---------------------------------------------------------------- macros
+\newcommand{\sk}[1]{\left[#1\right]_{\times}}          % skew matrix
+\newcommand{\T}{^{\mathsf T}}
+\newcommand{\vecop}{\operatorname{vee}}
+\newcommand{\Rot}{\operatorname{Rot}}
+\newcommand{\Ad}{\operatorname{Ad}}
+\newcommand{\ad}{\operatorname{ad}}
+\newcommand{\diag}{\operatorname{diag}}
+\newcommand{\tr}{\operatorname{tr}}
+\newcommand{\dd}{\mathrm{d}}
+\newcommand{\codeus}{\char`\_\penalty0\hskip0pt\relax}
+\newcommand{\code}[1]{{\let\_\codeus\texttt{#1}}}
+\emergencystretch=3em
+\newcommand{\MM}{\mathbb{M}}
+\newcommand{\todo}[1]{\textcolor{red}{[#1]}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\title{\textbf{MOYRA equations of motion\\ for geometrically nonlinear flexible multibody systems}\\[4pt]
+\large Review of the flared-hinge FFWT model against FENIAX and MBDyn,\\ and the formulation MOYRA should be assembled from}
+\author{Prepared for F.\ Sacchi\\[2pt] \small Sources: local checkouts of \code{moyra}, \code{FENIAX}, \code{mbdyn};\\
+\small tunnel-model notebook \code{RC\_ROM2-2wings-PopularReleaseVarCorrected.ipynb}}
+\date{\today}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+% =====================================================================
+\section{Purpose and summary}
+\label{sec:summary}
+
+This report does three things.
+(i)~It writes down, equation by equation, what MOYRA computes today and what the folding-wingtip (FFWT) wind-tunnel notebook builds with it.
+(ii)~It extracts the formulations of MBDyn and FENIAX from their sources and manuals, and compares them with MOYRA's.
+(iii)~It proposes the set of equations from which a MOYRA with FENIAX-class geometric nonlinearity and an MBDyn-checkable multibody layer should be assembled, together with a verification ladder.
+
+\paragraph{Findings in brief.}
+\begin{enumerate}[label=\textbf{F\arabic*}]
+\item \textbf{The notebook's kinematics are MBDyn's \code{modal} element kinematics.}
+MBDyn's modal element describes an interface node by $x_P=x_0+R_0(f_P+U_Pq)$ and $R_P\simeq R_0\,(I+[V_Pq]_\times)$, and states explicitly that this linearised rotation ``is no longer orthogonal'' (MBDyn technical manual, \code{tecman-modal.tex}).
+The notebook uses exactly this for the hinge node of the clamped inner wing ($x_0=0$, $R_0=I$), then adds a revolute hinge to a rigid tip body.
+So the notebook is, structurally, \emph{MBDyn modal element + revolute hinge + rigid body}, with the hinge eliminated by a minimal coordinate instead of Lagrange multipliers (Sections~\ref{sec:fwt}, \ref{sec:mbdyn}).
+\item \textbf{The hinge treatment is the one FENIAX had to adopt after the MBDyn comparison.}
+FENIAX originally carried the hinge axis in the \emph{undeformed} father frame; against MBDyn this opened the joint by 12--15\,cm on a soft-wing FFWT.
+After switching to the \emph{deformed} joint-node frame the fold-angle error fell to $0.22^\circ$ (60 modes).
+The notebook already carries the axis in the deformed node frame (to first order), so it does not have that defect (Section~\ref{sec:compare}).
+\item \textbf{What distinguishes the three codes is the model of the flexible wing, not the hinge.}
+The notebook is linear-modal (small elastic deformation, diagonal $M,K$); MBDyn offers small-deformation modal bodies and geometrically exact \code{beam3}; FENIAX uses nonlinear intrinsic modes ($\Gamma_1,\Gamma_2$ couplings, strain-integrated frames).
+The soft-wing MBDyn benchmark (tip drop 0.43\,m, $\sim\!25^\circ$ tip rotation) lies outside the validity of any linear-modal model and is therefore the right discriminating test (Section~\ref{sec:verification}).
+\item \textbf{Checks run during this review} (script \code{verify\_ffwt\_hinge.py}, output \code{verify\_output.txt}), all exact symbolic residuals of zero:
+the fold-axis inertia is $a\T J_h a$; the gravity potential is $-m_f\,\mathbf g\cdot r_c$; the Hessian-of-$T$ and Jacobian routes to $M$ agree; the left wing is the exact $y$-mirror of the right; the linearised rotation satisfies $A\T A=(1+|\phi|^2)I-\phi\phi\T$; the Cayley map is orthonormal.
+\item \textbf{Defects found} (Appendix~\ref{app:defects}): \code{ModalElement.M} places the modal masses on the wrong coordinates in the current \code{gitDev/moyra} checkout (the notebook's saved output is correct, so it was produced by a different MOYRA); a stale $q_0=0$ substitution in \code{get\_fwt\_Q}; exported surface functions that evaluate to zero; dead code; inert hinge parameters.
+\item \textbf{MOYRA already has half of an MBD kernel}: a holonomic constraint hook $C(q,t)=0$ with the acceleration-level augmented system, and Euler-parameter reference frames.
+What is missing is a joint library with multipliers and reactions, stabilisation, a floating-frame modal body, exact node rotations, and an interface for FENIAX-class nonlinear modal bodies (Section~\ref{sec:target}).
+\end{enumerate}
+
+% =====================================================================
+\section{Notation and conventions}
+\label{sec:notation}
+
+\begin{tabular}{@{}l p{0.8\linewidth}@{}}
+$\sk{a}$ & skew matrix, $\sk{a}b=a\times b$; $\sk{a}\T=-\sk{a}$, $\sk{a}^2=aa\T-|a|^2I$.\\
+$\vecop(\cdot)$ & inverse of $\sk{\cdot}$ on skew matrices.\\
+$E=\begin{bmatrix}A&r\\0&1\end{bmatrix}$ & homogeneous transform (rotation $A$, position $r$).\\
+$V_b=(v_b,\omega_b)$ & body twist, $\sk{\omega_b}=A\T\dot A$, $v_b=A\T\dot r$ (linear part first).\\
+$J_s,J_b$ & spatial and body Jacobians, $V=J\dot q$.\\
+$\Rot(a,\varphi)$ & right-handed rotation by $\varphi$ about unit $a$: $I+\sin\varphi\sk a+(1-\cos\varphi)\sk a^2$.\\
+$Q_x(\alpha),Q_z(\alpha)$ & elementary active rotations (MOYRA \code{R\_x}, \code{R\_z} use \code{rot\_axis}$(-\alpha)$, i.e.\ active).\\
+$q_w,\theta$ & inner-wing modal coordinates and fold angle(s).\\
+$\Lambda,\sigma$ & flare angle and sweep (notebook \code{Lambda}, \code{Sweep}).\\
+$q_1,q_2,\zeta$ & FENIAX modal velocity, modal force, base quaternion.\\
+$\Phi(q,t)$ & holonomic constraint residual, $\Phi_q=\partial\Phi/\partial q$, multipliers $\lambda$.
+\end{tabular}
+
+\subsection{Axis and sign conventions of the three codes}
+\label{sec:conventions}
+These differ, and a cross-check is meaningless without the map.
+Entries marked $\dagger$ are inferred (see the note below the table).
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lXXX@{}}
+\toprule
+ & Notebook / MATLAB ROM$^\dagger$ & FENIAX (BUG examples) & MBDyn FFWT guide\\
+\midrule
+$x$ / $y$ / $z$ & fwd / starboard / \textbf{down} & aft / starboard / up & aft (free stream $+x$) / starboard / up\\
+Gravity & \code{g\_v}$=[0,0,1]$ in \code{ROM\_Strip.m} & $-z$ & $-z$\\
+RHS hinge axis & $(\cos\Lambda,\ \sin\Lambda,\ 0)$ & $(\cos\lambda,\ \sin\lambda,0)$ & $(\cos\Lambda,\ -\sin\Lambda,0)$\\
+Literature (aft--inboard) flare & $\Lambda>0$ & $\lambda<0$ ($-20^\circ$ in P17) & $\Lambda>0$\\
+Fold $>0$ & tip up & tip up (right-handed about axis, $a_x>0$) & tip up\\
+\bottomrule
+\end{tabularx}
+\end{center}
+Under the proper rotation $\mathcal F=\diag(-1,1,-1)$ (a half-turn about $y$) that maps the notebook frame to the FENIAX/MBDyn frame, $\mathcal F(\cos\Lambda,\sin\Lambda,0)\T=(-\cos\Lambda,\sin\Lambda,0)\T\simeq(\cos\Lambda,-\sin\Lambda,0)\T$ (an axis is defined up to sign), hence
+\begin{equation}
+\Lambda_{\text{notebook}}=\Lambda_{\text{MBDyn}}=-\lambda_{\text{FENIAX}},\qquad
+\theta_{\text{notebook}}=\theta_{\text{MBDyn}}=\theta_{\text{FENIAX}}\ \text{(all tip-up positive)}.
+\end{equation}
+$^\dagger$\,The $z$-down reading follows from \code{ROM\_Strip.m} (\code{obj.g\_v=[0,0,1]}, and the aero normal \code{[0,0,-1]} used as ``up''); the notebook's own default \code{g\_v=[0,0,-1]} is overwritten at run time.
+With $z$ down the notebook's \code{R\_x(-q\_fold)} lifts the tip for $q>0$ (verified, check~[4]).
+
+% =====================================================================
+\section{MOYRA today: the Lagrangian machinery}
+\label{sec:moyra}
+
+\subsection{Kinematics on $SE(3)$}
+A frame is a \code{HomogenousFrame} holding $E(q)$.
+Differentiating the symbolic $E$ gives the \emph{spatial} (manipulator) Jacobian columns, and the body Jacobian follows by the adjoint:
+\begin{equation}
+J_{s,i}=\vecop{}_4\!\left(\frac{\partial E}{\partial q_i}E^{-1}\right),\qquad
+J_b=\Ad_{E^{-1}}J_s,\qquad
+\Ad_{E^{-1}}=\begin{bmatrix}A\T&-A\T\sk r\\0&A\T\end{bmatrix}
+\end{equation}
+(\code{ManipJacobian}, \code{InvAdjoint}, \code{BodyJacobian}; terminology of Murray--Li--Sastry~\cite{MLS}).
+Composition is by right-multiplication, so \code{frame.Translate(x).R\_z(a).R\_x(b)} builds $E\,\mathrm{Tr}(x)\,Q_z(a)\,Q_x(b)$.
+
+\subsection{Lagrange's equations and element assembly}
+Every element supplies $(M_e,\,T_e,\,U_e,\,D_e)$ and \code{to\_symbolic\_model} forms
+\begin{equation}
+\frac{\dd}{\dd t}\Big(\frac{\partial T}{\partial\dot q}\Big)\T-\Big(\frac{\partial T}{\partial q}\Big)\T+\Big(\frac{\partial U}{\partial q}\Big)\T+\Big(\frac{\partial D}{\partial\dot q}\Big)\T=Q
+\;\Longrightarrow\;
+M(q)\ddot q+f(q,\dot q)=Q,
+\label{eq:lagrange}
+\end{equation}
+with $T=\tfrac12\dot q\T M\dot q$ and
+\begin{equation}
+f=\dot M\dot q-\nabla_q(T-U)+\nabla_{\dot q}D .
+\end{equation}
+\code{FromElementsAndForces} sums $M,f,T,U$ over elements.
+Because $T$ is a homogeneous quadratic in $\dot q$ (scleronomic frames), no gyroscopic-linear terms arise; a rheonomic frame (explicit $t$ in $E$) would need the general form.
+
+\subsection{Elements}
+\paragraph{Rigid element.}
+With the frame placed at the centre of mass (after \code{Translate(com\_pos)}),
+\begin{equation}
+T=\tfrac12V_b\T\MM V_b,\quad \MM=\begin{bmatrix}mI&0\\0&J_c\end{bmatrix},\quad
+M=J_b\T\MM J_b,\quad U=-m\,\mathbf g\cdot r_c .
+\label{eq:rigid}
+\end{equation}
+The default route builds $M$ from the Jacobian; \code{alt\_method=True} takes $M=\partial^2T/\partial\dot q^2$ (check~[1]: identical).
+\code{MassMatrix} supports products of inertia; the notebook passes only $I_{xx},I_{yy},I_{zz}$.
+
+\paragraph{Modal element (linear).}
+$T=\tfrac12\sum_j\mu_j\dot q_j^2$, $U=\tfrac12\sum_jk_jq_j^2$, no dissipation, no gravity.
+The \code{frame} argument is only checked for type: the element carries \emph{no inertial coupling to base motion}.
+It is therefore valid for a clamped or fixed frame only.
+(Indexing defect: Appendix~\ref{app:defects}, D1.)
+
+\paragraph{Other elements.}
+\code{FlexiElement} (Rayleigh--Ritz beam with bending/torsion/BT coupling) and \code{NonLinearElement} (PANG: third-order displacement field with Chebyshev shape functions, geometric nonlinearity in modal DOFs) provide geometric nonlinearity for \emph{assumed-shape} beams.
+Neither ingests Nastran/FEM modes.
+
+\subsection{External forces}
+A wrench $W=(F,M)$ applied at a frame $E_k$ (body components) enters as
+\begin{equation}
+Q=\sum_kJ_{b,k}\T(q)\,W_k .
+\label{eq:Q}
+\end{equation}
+The notebook exports this as \code{get\_fwt\_Q} for the strip-theory aerodynamics in MATLAB.
+
+\subsection{Existing constraint hook}
+\label{sec:Chook}
+\code{SymbolicModel} carries $C(q,t)=0$.
+\code{to\_matlab\_class} emits $C_q$, $C_t$ and
+\begin{equation}
+\begin{bmatrix}M&C_q\T\\C_q&0\end{bmatrix}\begin{bmatrix}\ddot q\\\lambda\end{bmatrix}
+=\begin{bmatrix}Q-f\\-Q_c\end{bmatrix},\qquad
+Q_c=C_{tt}+(C_q\dot q)_q\dot q+2C_{qt}\dot q ,
+\label{eq:dae-acc}
+\end{equation}
+(the generated \code{get\_M\_lag}, \code{get\_Q\_lag} carry the same blocks up to the base class's sign convention for $\lambda$).
+This is \emph{acceleration-level} enforcement (constraints differentiated twice): no stabilisation, no projection, and constraint drift is uncontrolled.
+There is no joint library, and \code{ReferenceFrame.EulerParameters} defines $G,\bar G$ but, as far as the code shows, no unit-norm constraint $\zeta\T\zeta=1$.
+
+\subsection{What MOYRA cannot do today}
+\begin{itemize}
+\item Exact large rotations of FEM/modal nodes (only the linearised $I+\sk{\phi}$).
+\item A free-flying flexible body: no modal element with rigid-body coupling (no invariants), no stress stiffening.
+\item Geometrically nonlinear \emph{modal} bodies from FEM data (FENIAX's $\Gamma_1,\Gamma_2$).
+\item Joints with multipliers, reactions, drift control, consistent initial velocities.
+\item A hinge spring/damper whose angle includes the elastic rotation of the father (the notebook has the elements commented out; FENIAX and MBDyn both provide it).
+\end{itemize}
+
+% =====================================================================
+\section{The flared-hinge FFWT wind-tunnel model}
+\label{sec:fwt}
+
+\subsection{Coordinates and kinematic chain}
+$q=(q_w,\theta_R,\theta_L)$ with $q_w\in\mathbb R^{12}$ (even indices right wing, odd left; \code{Roll}$=0$, identity body frame, so the two wings are dynamically uncoupled except through the exported aerodynamics).
+For the right side, with $S,R\in\mathbb R^{3\times12}$ the translation and rotation mode shapes at the hinge node and $X_h$ the nominal hinge position,
+\begin{align}
+r_h&=X_h+Sq_w, & \phi&=Rq_w, & A_h&=I+\sk\phi,\\
+a&=Q_z(\Lambda)\,e_1=(\cos\Lambda,\sin\Lambda,0)\T, &
+A_f&=A_h\,\Rot(a,-\theta)\,Q_z(\sigma), & r_c&=r_h+A_f\,d,
+\label{eq:chain}
+\end{align}
+where $d=X_f$ is the FWT centre-of-mass offset and the product follows from
+$Q_z(\Lambda)Q_x(-\theta)Q_z(\sigma-\Lambda)=\Rot(a,-\theta)Q_z(\sigma)$.
+For $\sigma=0$ the FWT frame is aligned with the wing frame at $\theta=0$; for $\sigma\neq0$ it is rotated by $\sigma$ about $z$ (check intent, D7).
+The left side is the mirror: $a_L=(\cos\Lambda,-\sin\Lambda,0)\T$, rotation $\Rot(a_L,+\varphi)$, $X_h^L=\diag(1,-1,1)X_h$, $d_L=\diag(1,-1,1)d$ (check~[5]).
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[node distance=14mm,
+  box/.style={draw,rounded corners,align=center,minimum height=9mm,inner sep=4pt,font=\small},
+  arr/.style={-{Stealth[length=2.2mm]},thick}]
+\node[box] (I) {inertial /\\ clamped root};
+\node[box,right=of I,xshift=4mm] (H) {hinge node\\ $r_h=X_h+Sq_w$\\ $A_h=I+\sk{Rq_w}$};
+\node[box,right=of H,xshift=4mm] (F) {fold about axis $a$\\ $\Rot(a,-\theta)$};
+\node[box,right=of F,xshift=4mm] (C) {FWT c.o.m.\\ $r_c=r_h+A_f\,d$\\ $(m_f,J_f)$};
+\draw[arr] (I)--(H); \draw[arr] (H)--(F); \draw[arr] (F)--(C);
+\node[box,above=8mm of H,fill=black!6] (W) {inner wing: $T_w=\tfrac12\sum\mu_j\dot q_j^2$, $U_w=\tfrac12\sum k_jq_j^2$};
+\draw[arr,dashed] (W)--(H);
+\node[box,below=8mm of C,fill=black!6] (G) {$U_f=-m_f\,\mathbf g\cdot r_c$};
+\draw[arr,dashed] (G)--(C);
+\end{tikzpicture}
+\caption{Frame chain of the right-hand FFWT model (\code{moyra} \code{HomogenousFrame} composition).}
+\end{figure}
+
+\subsection{Energies and equations of motion}
+\begin{align}
+T&=\underbrace{\tfrac12\dot q_w\T\diag(\mu)\dot q_w}_{\text{inner wing}}
++\underbrace{\tfrac12m_f\,\dot r_c\T\dot r_c+\tfrac12\,\omega_f\T J_f\,\omega_f}_{\text{FWT},\ \sk{\omega_f}=A_f\T\dot A_f},\\
+U&=\tfrac12q_w\T\diag(k)q_w\;-\;m_f\,\mathbf g\cdot r_c .
+\end{align}
+(\code{Vee(A.T*A.diff(t))} reads the three skew positions of $A\T\dot A$; for the non-orthogonal $A_h$ this is the skew part to first order, see Section~\ref{sec:linrot}.)
+The result is $M(q)\ddot q+f(q,\dot q)=Q$ with the block structure
+\begin{equation}
+M=\begin{bmatrix}\diag(\mu)+M_{ww}^{f}&M_{w\theta}^{f}\\ M_{\theta w}^{f}&M_{\theta\theta}^{f}\end{bmatrix},
+\label{eq:Mblock}
+\end{equation}
+where superscript $f$ denotes the FWT contribution $J_b\T\MM J_b$.
+At $q_w=0$ the fold-axis inertia and the gravity potential reduce to
+\begin{equation}
+M_{\theta\theta}=a\T J_h\,a,\quad J_h=J_f+m_f\big(|d|^2I-dd\T\big),\qquad
+U_f(\theta)=-m_f\,\mathbf g\cdot\big(\Rot(a,-\theta)\,d\big)\ \text{(plus constant)} ,
+\end{equation}
+both confirmed as exact symbolic identities (checks~[2],[3]), together with the equality of the two mass-matrix routes (check~[1]).
+The fold--wing coupling $M_{w\theta}$ arises because $r_h$ and $A_h$ depend on $q_w$.
+
+\subsection{Linearised node rotation}
+\label{sec:linrot}
+The hinge-node rotation is $A_h=I+\sk\phi$, $\phi=Rq_w$.
+It is not orthonormal:
+\begin{equation}
+A_h\T A_h=(1+|\phi|^2)I-\phi\phi\T,\qquad\det A_h=1+|\phi|^2
+\label{eq:orthdef}
+\end{equation}
+(check~[6]).
+For $|\phi|=0.1$\,rad ($5.7^\circ$) the defect is $1\%$ in the plane normal to $\phi$; it grows as $|\phi|^2$.
+This is the \emph{same} simplification MBDyn's modal element makes, so the notebook and an MBDyn \code{modal} model agree to $O(|\phi|^2)$ \emph{if} the inertia of a rotated node is treated alike: MBDyn uses $R_iJ_iR_i\T$ with $R_i=R_0\tilde R_i$, MOYRA uses $\omega_f=\vecop(A\T\dot A)$ with body-frame $J_f$; they coincide only for orthonormal $A$.
+An orthonormal drop-in is available in MOYRA already (\code{R\_rodriguez\_params}), the Cayley/Gibbs map with $g=\phi/2$,
+\begin{equation}
+\mathcal R_{\rm cay}(\phi)=I+\frac{2}{1+g\T g}\big(\sk g+\sk g^2\big),\quad g=\tfrac12\phi,
+\label{eq:cayley}
+\end{equation}
+orthonormal for all $\phi$ (check~[7]) and equal to $I+\sk\phi$ to first order.
+
+\subsection{What the model does and does not claim}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}L{4.2cm}X@{}}
+\toprule
+\textbf{Claim} & \textbf{Status}\\
+\midrule
+flexible inner wing from FEM modes & yes, linear modal, 6 modes/side, mass-/stiffness-orthogonal; free-interface modes (convergence with a heavy tip must be checked against mode count)\\
+fully 3D rigid FWT & yes: 3-D hinge position and rotation from modes, flared 3-D hinge axis, 3-D c.o.m.\ and diagonal inertia (products of inertia omitted)\\
+elastic rotation shifts the hinge axis & yes (deformed node frame, first order)\\
+large inner-wing deflection & \textbf{no}: linear modes, linearised rotation, no foreshortening\\
+hinge spring/damper & not active: elements commented out, \code{k\_h}, \code{d\_h} inert\\
+inner-wing weight, modal damping & absent from the generated EoM\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+% =====================================================================
+\section{MBDyn formulation}
+\label{sec:mbdyn}
+Source: \code{manual/tecman} of the local checkout (\code{tecman.tex}, \code{tecman-modal.tex}, \code{tecman-beam.tex}) and Masarati et al.~\cite{MMM2014}.
+
+\subsection{Nodes, momenta, orientation}
+A dynamic structural node carries position $x$, orientation $R$, and the momentum $\beta$ and moment of momentum $\gamma$ as unknowns, with definitions
+\begin{equation}
+\beta=m\dot x+\omega\times s,\qquad \gamma=s\times\dot x+J\omega,
+\end{equation}
+($s$ the static moment about the node, $J$ the inertia about the node) and equilibrium contributions
+\begin{equation}
+f_{\rm in}=\dot\beta,\qquad m_{\rm in}=\dot\gamma+\dot x\times\beta ,
+\end{equation}
+which is Newton--Euler written on momenta.
+During iteration the unknown rotational increment is a Gibbs--Rodrigues parameter vector $g$ relative to the reference configuration, with $G(g)=\tfrac{4}{4+g\T g}(I+\tfrac12\sk g)$ relating $\dd g$ to the incremental rotation; the analytic Jacobian assumes $G\simeq I$.
+
+\subsection{Constraints and integration}
+Holonomic joints $\phi(q,t)=0$ enter with Lagrange multipliers in the momentum equations:
+\begin{equation}
+\dot\beta=F^{\rm ext}-\phi_q^{\mathsf T}\lambda,\qquad \phi(q,t)=0 ,
+\label{eq:mbdyn-dae}
+\end{equation}
+an \emph{index-3} DAE integrated with an implicit multistep scheme (\code{ms}, controllable asymptotic spectral radius; \code{ms,0.6} in the validation decks) and Newton iteration whose Jacobian is $\partial f/\partial\dot x+\mathrm{dCoef}\,\partial f/\partial x$.
+An initial-assembly phase finds the minimum-norm correction of the input configuration and velocities that satisfies the constraints.
+
+\subsection{Revolute hinge}
+Two nodes, offsets $d_1,d_2$, joint orientations $R_{h1},R_{h2}$ (joint axis $=$ local axis 3):
+\begin{equation}
+\begin{aligned}
+&(x_1+R_1d_1)-(x_2+R_2d_2)=0,\\
+&(R_1R_{h1})_{3}\cdot(R_2R_{h2})_{2}=0,\qquad
+(R_1R_{h1})_{3}\cdot(R_2R_{h2})_{1}=0 ,
+\end{aligned}
+\label{eq:mbdyn-revolute}
+\end{equation}
+five rows, one multiplier force $F$ and two moments $M_{1,2}$ perpendicular to the axis.
+Both frames are fixed on their nodes, so the axis follows each node's rotation: a hinge on a bending wing tilts with the wing tip.
+A \code{deformable hinge} adds a viscoelastic moment about the axis ($M=-K\theta-C\dot\theta$ in the diagonal law used by the FFWT decks).
+
+\subsection{Modal element (floating frame)}
+\label{sec:mbdyn-modal}
+A flexible body has a rigid reference $(x_0,R_0,\omega_0)$ and modal coordinates $q$.
+For FEM node $i$ (mass $m_i$, inertia $J_i$, undeformed position $f_i$, displacement/rotation shapes $U_i,V_i\in\mathbb R^{3\times M}$):
+\begin{equation}
+x_i=x_0+R_0(f_i+U_iq),\qquad R_i=R_0\tilde R_i,\quad \tilde R_i=I+\sk{V_iq}.
+\end{equation}
+With $s_i=f_i+U_iq$ and $\omega_0$ in the global frame,
+\begin{equation}
+\begin{bmatrix}\dot x_i\\\omega_i\end{bmatrix}=\underbrace{\begin{bmatrix}I&-\sk{R_0s_i}&R_0U_i\\0&I&R_0V_i\end{bmatrix}}_{\Phi_i}\begin{bmatrix}\dot x_0\\\omega_0\\\dot q\end{bmatrix},\qquad
+T=\tfrac12\nu\T\Big[\sum_i\Phi_i\T\diag\!\big(m_iI,\,R_iJ_iR_i\T\big)\Phi_i\Big]\nu,
+\label{eq:Phi}
+\end{equation}
+$\nu=(\dot x_0,\omega_0,\dot q)$.
+Expanding the sum reproduces MBDyn's blocks,
+\begin{align}
+M_{xx}&=I\sum_i m_i, \qquad
+M_{xq}=R_0\sum_i m_iU_i, \qquad
+M_{x\phi}=R_0\Big[\sum_i m_i\sk{s_i}\T\Big]R_0\T,\nonumber\\
+M_{\phi\phi}&=R_0\Big[\sum_i\big(m_i\sk{s_i}\sk{s_i}\T+\tilde R_iJ_i\tilde R_i\T\big)\Big]R_0\T,\nonumber\\
+M_{\phi q}&=R_0\sum_i\big(m_i\sk{s_i}U_i+\tilde R_iJ_i\tilde R_i\T V_i\big),\nonumber\\
+M_{qq}&=\sum_i\big(m_iU_i\T U_i+V_i\T\tilde R_iJ_i\tilde R_i\T V_i\big).
+\label{eq:Mmodal}
+\end{align}
+The sums collapse to precomputed \emph{invariants} (MBDyn numbering):
+\begin{equation}
+\begin{aligned}
+\mathcal I_1&=\textstyle\sum m_i, &
+\mathcal I_2&=\textstyle\sum m_if_i, &
+\mathcal I_3&=\textstyle\sum m_iU_i,\\
+\mathcal I_4&=\textstyle\sum(m_i\sk{f_i}U_i+J_iV_i), &
+\mathcal I_{5j}&=\textstyle\sum m_i\sk{U_{ij}}U_i, &
+\mathcal I_6&=\textstyle\sum(m_iU_i\T U_i+V_i\T J_iV_i),\\
+\mathcal I_7&=\textstyle\sum(m_i\sk{f_i}\sk{f_i}\T+J_i), &
+\mathcal I_{8j}&=\textstyle\sum m_i\sk{f_i}\sk{U_{ij}}\T, &
+\mathcal I_{9jk}&=\textstyle\sum m_i\sk{U_{ij}}\sk{U_{ik}}\T,
+\end{aligned}
+\end{equation}
+With the common truncation (neglecting products with $V_iq$) $M_{x\phi}=R_0\sk{\mathcal I_2+\mathcal I_3q}\T R_0\T$, $M_{\phi\phi}=R_0(\mathcal I_7+(\mathcal I_{8j}+\mathcal I_{8j}\T)q_j+\mathcal I_{9jk}q_jq_k)R_0\T$, $M_{\phi q}=R_0(\mathcal I_4+\mathcal I_{5j}q_j)$, $M_{qq}=\mathcal I_6$.
+Rigid/elastic inertial decoupling of the mode set makes $\mathcal I_3=\mathcal I_4=0$.
+Elastic energy is $\tfrac12q\T(K_{qq}+K_{\rm geo})q$ where $K_{\rm geo}$ is the Wallrapp stress-stiffening matrix, a function of the rigid-body accelerations, $\omega_0\omega_0$ products and the interface multipliers.
+
+\paragraph{Interfacing.}
+A multibody node $N$ is attached to FEM node $P$ by position and rotation constraints,
+\begin{equation}
+x_N+R_Nf_N-x_0-R_0(f_P+U_Pq)=0,\qquad
+\mathrm{ax}\big(\exp^{-1}(R_N\T R_0(I+\sk{V_Pq}))\big)=0,
+\end{equation}
+with reaction force $\lambda$ (global) and moment $R_N\alpha$ (node frame); the reaction on the modal coordinates is
+\begin{equation}
+F_q=-U_P\T R_0\T\lambda-V_P\T R_0\T R_N\alpha .
+\end{equation}
+
+\subsection{Geometrically exact beam}
+\code{beam3} interpolates positions and Gibbs--Rodrigues rotations with three nodes and evaluates generalised strains $\varepsilon=R\T p'-\bar p'$ and curvatures $\kappa$ from $R(\xi)=R(N_ig_i)R_r$, with a linear (or viscoelastic) constitutive law.
+It is geometrically exact for large displacement and rotation with small strain~\cite{GMM2000}.
+
+% =====================================================================
+\section{FENIAX formulation}
+\label{sec:feniax}
+Source: FENIAX \code{docs/documentation} (\code{theory\_intrinsic.md}, \code{multibody.md}) and the modules \code{dq\_dynamic}, \code{dq\_common}, \code{commonMB}, \code{constraintsMB}, \code{dynamicMB} of \code{feniax/intrinsic}.
+
+\subsection{Intrinsic modal equations of a single body}
+A condensed FE model (load-path nodes) yields velocity modes $\phi_1$, momentum modes $\psi_1=M_a\phi_1$, force modes $\phi_2$ and strain modes $\psi_2$ in the local material frame, with $\alpha_1=\alpha_2=I$.
+The nonlinear couplings are
+\begin{equation}
+\Gamma_1^{ijk}=\sum_n\phi_{1i}\T\,\mathcal L_1(\phi_{1j})\,\psi_{1k},\qquad
+\Gamma_2^{ijk}=\sum_n\Delta s_n\,\phi_{1i}\T\,\mathcal L_2(\phi_{2j})\,\psi_{2k},
+\label{eq:gammas}
+\end{equation}
+where the sums run over load-path nodes (elements) $n$; in the code $\Gamma_2$ uses the velocity modes at element mid-points.
+The operators are, for $x_1=(v,\omega)$ and $x_2=(f,m)$ (code: \code{functions.L1}, \code{L2}),
+\begin{equation}
+\mathcal L_1(x_1)=\begin{bmatrix}\sk\omega&0\\\sk v&\sk\omega\end{bmatrix},\qquad
+\mathcal L_2(x_2)=\begin{bmatrix}0&\sk f\\\sk f&\sk m\end{bmatrix}.
+\end{equation}
+The first-order system in modal velocities $q_1$ and modal forces $q_2$ is
+\begin{align}
+\dot q_1^{\,i}&=\Omega_iq_2^{\,i}-\Gamma_1^{ijk}q_1^{\,j}q_1^{\,k}-\Gamma_2^{ijk}q_2^{\,j}q_2^{\,k}+\eta^i,\label{eq:q1}\\
+\dot q_2^{\,i}&=-\Omega_iq_1^{\,i}+\Gamma_2^{jik}q_1^{\,j}q_2^{\,k},\label{eq:q2}
+\end{align}
+($\Omega_i$ the natural frequencies, $\eta$ the modal external forces; code \code{common.f\_12}).
+Two structural remarks:
+$\mathcal L_1(V)=-\ad_V\T$ with $\ad_V=\begin{bmatrix}\sk\omega&\sk v\\0&\sk\omega\end{bmatrix}$, so for a rigid body \eqref{eq:q1} is the Newton--Euler equation $\MM\dot V-\ad_V\T\MM V=W$ projected on the mass-orthonormal rigid modes;
+and $\Gamma_1,\Gamma_2$ are the modal projections of the coadjoint (Coriolis) and force--strain couplings of the exact intrinsic beam equations (Hodges~\cite{Hodges90}, Palacios--Epureanu~\cite{PE2011}).
+This is a Euler--Poincar\'e / Hamel-type system in \emph{quasi-velocities}, not a Lagrange system in generalised coordinates.
+
+\subsection{Attitude, frames and gravity}
+The base-node angular velocity $\omega_0=[\phi_1(0)\T q_1]_{3:6}$ drives the quaternion
+\begin{equation}
+\dot\zeta_0=-\tfrac12\omega_0\T\zeta_v,\qquad
+\dot\zeta_v=\tfrac12\big(\zeta_0\omega_0-\sk{\omega_0}\zeta_v\big),
+\end{equation}
+and the base rotation is $R_{ab}^0=2\zeta_v\zeta_v\T+(\zeta_0^2-\zeta_v\T\zeta_v)I+2\zeta_0\sk{\zeta_v}$ (\code{dq\_common.f\_quaternion}, \code{computeRab\_node0}).
+The rotation of every node along the load path is obtained by \emph{integrating the strain-mode curvatures}:
+\begin{equation}
+R_{ab}'=R_{ab}\,\sk\kappa,\qquad \kappa=[\psi_2q_2]_{3:6},
+\label{eq:strainint}
+\end{equation}
+node by node with an exponential-map update (\code{postprocess.integrate\_strainsCab}); this is where geometric nonlinearity of the deformed shape enters.
+Gravity and dead point loads are projected on the modes in the \emph{deformed} material frame:
+$\eta^i_g=\sum_n\phi_{1i}(n)\T\,\diag(R_{ab,n}\T,R_{ab,n}\T)\,f_n$ (\code{xloads.eta\_pointdead\_const}).
+
+\subsection{Multibody layer}
+\label{sec:feniax-mb}
+Each body keeps its own $(q_1,q_2,\zeta)$.
+For a joint between node $n_1$ of body~1 and node $n_2$ of body~2 define the \emph{deformed joint-node kinematics}
+\begin{equation}
+R_k=\mathrm{node\_rotation}(q_2^{(k)},\zeta^{(k)}),\quad v_k=\phi_{1n_k}\T q_1^{(k)}\big|_{1:3},\quad w_k=\phi_{1n_k}\T q_1^{(k)}\big|_{4:6},\qquad k=1,2,
+\end{equation}
+with $R_k$ from \eqref{eq:strainint}.
+The velocity-level residuals are
+\begin{align}
+\text{spherical:}&\quad g=R_1v_1-R_2v_2,\\
+\text{hinge:}&\quad g=\begin{bmatrix}R_1v_1-R_2v_2\\ P\,(w_1-R_1\T R_2w_2)\end{bmatrix},\\
+\text{clamp:}&\quad g=\begin{bmatrix}R_1v_1-R_2v_2\\ w_1-R_1\T R_2w_2\end{bmatrix},
+\end{align}
+where the hinge axis $a$ is fixed in \emph{body 1's joint-node frame} and $P\in\mathbb R^{2\times3}$ projects onto the plane perpendicular to $a$.
+The constraint forces act on the momentum equations only: with $A=\partial g/\partial q_1$ and $B=\partial g/\partial(\text{all states})$,
+\begin{equation}
+\dot X=F(X)-A\T\lambda,\qquad B\dot X=c\ \Rightarrow\ (BA\T)\lambda=BF-c,\quad BA\T=AA\T .
+\label{eq:feniax-lambda}
+\end{equation}
+The multipliers are algebraic functions of the state, so \eqref{eq:feniax-lambda} is an \emph{ODE} on the constraint manifold, integrated with explicit adaptive Runge--Kutta (diffrax/JAX).
+Drift of the velocity-level residual is controlled by Baumgarte stabilisation~\cite{Baumgarte}: with gap states $e$,
+\begin{equation}
+\dot e=g,\qquad c=-2\varpi\,g-\varpi^2e\quad(\varpi>0).
+\end{equation}
+
+\paragraph{Hinge angle, spring and damper.}
+Each hinge carries a state $\vartheta$ integrated from the relative rate of the \emph{joint nodes},
+\begin{equation}
+\dot\vartheta=a\cdot\big(R_1\T R_2w_2-w_1\big),\qquad
+m_h=-K\vartheta-B\dot\vartheta,
+\end{equation}
+so the angle includes the elastic rotation of both bodies at the joint; $m_h$ loads both bodies' modal equations before the Lagrange correction.
+Initial velocities are made consistent by the minimum-kinetic-energy correction $q_1\leftarrow q_1-G\T(GG\T)^{-1}g$ (the modes are mass-normalised), the analogue of MBDyn's initial assembly.
+
+\paragraph{Aerodynamics.}
+The multibody aerodynamics are \emph{global}: one set of Roger matrices over the stacked modal basis, with lag states
+$\dot\lambda_p=\hat{\mathcal A}_{p+2}q_1-\tfrac{2U_\infty\gamma_p}{c}\lambda_p$ appended to the state (FENIAX \code{multibody.md}); the modal force $\eta_a=\hat{\mathcal A}_0q_0+\hat{\mathcal A}_1q_1+\sum_p\lambda_p$ enters before the Lagrange correction.
+
+% =====================================================================
+\section{Comparison}
+\label{sec:compare}
+
+\begin{center}\footnotesize
+\begin{tabularx}{\linewidth}{@{}L{2.5cm}XXX@{}}
+\toprule
+ & \textbf{MOYRA (notebook)} & \textbf{MBDyn} & \textbf{FENIAX}\\
+\midrule
+Unknowns & generalised coords $q$ (minimal) & $x$, Gibbs--Rodrigues $g$, momenta $\beta,\gamma$, multipliers & $q_1,q_2,\zeta$ per body, hinge angles, gap states\\
+Rotation & exact for rigid frames (Euler/Cayley/elementary); node rotation \textbf{linearised} $I+\sk\phi$ & incremental Gibbs--Rodrigues; modal node \textbf{linearised} $I+\sk{Vq}$ & unit quaternion + strain-integrated frame chain (exact exponential)\\
+Flexible body & linear modal (diag.\ $M,K$), assumed-shape beams (\code{Flexi}, PANG 3rd order) & modal element (small deformation, invariants, $K_{\rm geo}$) or \code{beam3} (geometrically exact) & intrinsic modes, $\Gamma_1,\Gamma_2$ (nonlinear in $q_1,q_2$)\\
+Large wing deflection & no (notebook); PANG for assumed shapes & yes (\code{beam3}); small-deformation modal & yes\\
+Joints & cut-joint elimination (hinge $=\,$one coordinate); \code{C} hook, acceleration-level & position-level, multipliers, index-3 & velocity-level, multipliers eliminated analytically, Baumgarte\\
+Hinge axis & deformed node frame (1st order) & node-fixed, follows node & deformed father joint-node frame (after MBDyn comparison)\\
+Spring/damper & elements exist, commented out & \code{deformable hinge} & built in, includes elastic rotation\\
+Integration & export to MATLAB/C++ (user chooses) & implicit multistep (\code{ms}), Newton & explicit adaptive RK, optional implicit\\
+Aerodynamics & external wrench $Q=J_b\T W$ (strip) / modal GAF & strip, unsteady, \code{aeromodal} & global Roger GAFs\\
+Derivatives & symbolic (sympy) & hand-coded Jacobians & automatic differentiation (JAX)\\
+Evidence & analytic checks (Sec.~\ref{sec:fwt}) & -- (reference code) & vs MBDyn: $10^{-6}$\,m rigid; $0.22^\circ$ soft-wing FFWT; vs Nastran hinged skeleton\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Notebook against MBDyn}
+\begin{itemize}
+\item \textbf{Kinematics:} identical in structure to a clamped modal element with one interface node plus a revolute hinge (Sections~\ref{sec:fwt}, \ref{sec:mbdyn-modal}).
+The notebook uses $x_0=0$, $R_0=I$ so every invariant coupling to rigid-body motion drops out and only $\mathcal I_6=\diag(\mu)$ remains for the wing; the FWT is a rigid body at the hinge.
+\item \textbf{Constraint treatment:} MBDyn enforces \eqref{eq:mbdyn-revolute} with multipliers at the position level; the notebook substitutes the exact one-parameter family of motions satisfying them, i.e.\ it works on the constraint manifold directly.
+The two are the same dynamics (reduction by the null-space $N$: $\bar M=N\T MN$), and the notebook has no drift; multipliers (hinge reactions) are not available.
+\item \textbf{Rotation inertia of the modal node:} MBDyn $R_iJ_iR_i\T$ vs MOYRA $A\T\dot A$ with body-frame $J$: equal to $O(|\phi|^2)$ only (Section~\ref{sec:linrot}); a quantitative cross-check must therefore be done at small deflection, or after both use an orthonormal node rotation.
+\item \textbf{Missing in the notebook relative to MBDyn modal:} $K_{\rm geo}$, rigid-body floating frame, interface moments for several FEM nodes, damping.
+\end{itemize}
+
+\subsection{FENIAX against MBDyn (as validated)}
+From \code{multibody\_mbdyn.md}: slanted rigid double pendulum (ground and flared hinges, 3-D motion) trajectories agree to $1.5\times10^{-6}$\,m with joint reactions to $4\times10^{-5}$\,N on a 12\,N scale; sprung variant $1.8\times10^{-6}$\,m; flexible pendulum tip within $8\times10^{-5}$\,m; FFWT on a soft wing (20$^\circ$-flared hinge, tip drop 0.43\,m): with the \emph{deformed} joint-node frame the fold angle is within $0.22^\circ$ and the wing tip within 1.1\,mm at 60 modes, whereas the undeformed-frame joint was off by 12--18$^\circ$ and got \emph{worse} with more modes.
+The comparison also showed that a SHARPy pendulum reference was the outlier ($\sim$2\%, time-step related).
+Two lessons for MOYRA: the hinge axis must be carried by the deformed father node frame, and large-deflection hinge accuracy needs the flexible body's nonlinear shape, not just the hinge kinematics.
+
+\subsection{Where each constraint formulation sits}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l X X X@{}}
+\toprule
+ & level & index & drift\\
+\midrule
+MBDyn & position, multipliers, implicit & 3 & none (position enforced)\\
+FENIAX & velocity, multipliers eliminated, Baumgarte & ODE (after elimination) & controlled by $\varpi$\\
+MOYRA \code{C} hook & acceleration, multipliers kept & 1 (algebraic $\lambda$) & uncontrolled\\
+MOYRA cut-joint & none: coordinates eliminated & ODE & none\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+% =====================================================================
+\section{Target formulation for MOYRA}
+\label{sec:target}
+
+\subsection{Design principles}
+\begin{enumerate}[label=\textbf{P\arabic*}]
+\item Every body's configuration is an $SE(3)$ chain built from the model symbols; energies and Jacobians follow by symbolic differentiation (existing strength).
+\item Flexible bodies come in \emph{levels} of fidelity sharing one interface: the pose and twist of named nodes $(R,r,V_b)$ as functions of the body's states.
+\item Joints are residual functions of node poses/twists, usable either as multiplier constraints or, where a tree allows, eliminated into minimal coordinates (notebook style); both must give identical dynamics.
+\item Forces are wrenches at frames, converted by $Q=J_b\T W$; modal aerodynamics enter as a generalised force plus lag states.
+\item Code generation emits $(M,f,Q,\Phi,\Phi_q,\gamma_\Phi,\dots)$ and node-kinematics functions for any backend (MATLAB, C++, NumPy/JAX).
+\end{enumerate}
+
+\subsection{Global equations}
+\label{sec:global}
+For generalised coordinates $q$ (all bodies), holonomic residual $\Phi(q,t)=0$ and multipliers $\lambda$,
+\begin{equation}
+\begin{bmatrix}M(q)&\Phi_q\T\\\Phi_q&0\end{bmatrix}\begin{bmatrix}\ddot q\\\lambda\end{bmatrix}
+=\begin{bmatrix}Q-f\\-\gamma_\Phi\end{bmatrix},\qquad
+\gamma_\Phi=(\Phi_q\dot q)_q\dot q+2\Phi_{qt}\dot q+\Phi_{tt}+2\mu\,(\Phi_q\dot q+\Phi_t)+\kappa^2\,\Phi ,
+\label{eq:global}
+\end{equation}
+which reduces to the existing hook \eqref{eq:dae-acc} for $\mu=\kappa=0$ (here $\mu,\kappa$ are the Baumgarte rates~\cite{Baumgarte}; $\mu=\kappa$ gives critical damping of the constraint error).
+Position-level enforcement for an implicit integrator uses the upper row of \eqref{eq:global} together with $\Phi=0$ as the algebraic equations (MBDyn style, index 3).
+For an \emph{open tree} (all of the FFWT work so far) the multipliers are unnecessary: choose a null-space basis $N(q)$ with $\Phi_qN=0$ (e.g.\ the hinge coordinate $\theta$), write $\dot q=N\dot z$, $\ddot q=N\ddot z+\dot N\dot z$, and integrate
+\begin{equation}
+N\T MN\,\ddot z=N\T\big(Q-f-M\dot N\dot z\big),
+\end{equation}
+which is what the notebook does implicitly (its coordinates \emph{are} $z$); the reactions follow afterwards from the upper row of \eqref{eq:global}.
+
+\subsection{Level A: exact node kinematics}
+Replace the linearised node rotation by a selectable map $\mathcal R(\phi)$:
+\begin{equation}
+\mathcal R_{\rm lin}=I+\sk\phi,\qquad
+\mathcal R_{\rm cay}=I+\frac{2}{1+\tfrac14|\phi|^2}\Big(\sk{\tfrac\phi2}+\sk{\tfrac\phi2}^2\Big),\qquad
+\mathcal R_{\rm exp}=\Rot\!\big(\hat\phi,|\phi|\big).
+\end{equation}
+All agree to first order; \code{cay} is rational (cheap symbolically) and orthonormal.
+\code{lin} is retained for MBDyn-modal compatibility.
+Node position stays $f+Uq$ (linear): foreshortening requires Level~D.
+
+\subsection{Level B: floating-frame modal body}
+A body with generalised coordinates $q_b=(x_0,\zeta,q)$, $\zeta$ Euler parameters, $\omega_0=\bar G(\zeta)\dot\zeta$ (MOYRA \code{ReferenceFrame.EulerParameters}), and the unit-norm constraint $\zeta\T\zeta=1$ added to $\Phi$.
+Its kinetic energy is \eqref{eq:Phi} and its mass matrix \eqref{eq:Mmodal}, with
+\begin{equation}
+U=\tfrac12q\T(K+K_{\rm geo})q-\sum_im_i\,\mathbf g\cdot x_i .
+\end{equation}
+Two implementations, to be cross-checked against each other:
+(a)~a chain of \code{RigidElement}s with frames $E_i=E_0\,\mathrm{Tr}(f_i+U_iq)\,\mathrm{Rot}(\mathcal R(V_iq))$ (generic, symbolically heavy);
+(b)~the invariant form $\mathcal I_1,\dots,\mathcal I_9$ precomputed from the FEM data (compact; $M(q)$ is polynomial of degree $\le2$ in $q$).
+Coriolis/centrifugal terms need no hand derivation: \eqref{eq:lagrange} generates them.
+$K_{\rm geo}$ is optional input (Wallrapp matrices from the FE solver); \code{ModalElement} becomes the clamped special case ($x_0=0,\ \zeta=\zeta_0$).
+
+\subsection{Level C: joint library and the hinge}
+\label{sec:joints}
+Residuals in terms of node poses $(r_k,R_k)$ with joint offsets $d_k$ and joint orientations $R_{hk}$ (axis $=$ third column), following MBDyn \eqref{eq:mbdyn-revolute}:
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lcX@{}}
+\toprule
+joint & rows & residual $\Phi$\\
+\midrule
+spherical & 3 & $(r_1+R_1d_1)-(r_2+R_2d_2)$\\
+revolute (hinge) & 5 & spherical, $\ (R_1R_{h1})_3\cdot(R_2R_{h2})_{1}$, $\ (R_1R_{h1})_3\cdot(R_2R_{h2})_{2}$\\
+clamp / total & 6 & spherical, $\ \mathrm{ax}\big(\log(R_{h1}\T R_1\T R_2R_{h2})\big)$\\
+driven hinge & 5 & revolute with $\vartheta(t)$ prescribed (rate target)\\
+ground variants & 3,5,6 & node~1 replaced by inertial ground\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The axis is always attached to the \emph{node} (deformed father frame), as MBDyn does and as FENIAX had to be changed to do.
+The hinge angle is carried either as a minimal coordinate (cut joint, as in the notebook) or as a state $\vartheta$ integrated from the relative angular velocity of the joint nodes expressed in the father node frame,
+$\omega_{12}=R_1\T R_2w_2-w_1$, $\ \dot\vartheta=a\cdot\omega_{12}$ (identical to FENIAX's hinge-angle state).
+Spring/damper: generalised force $Q_\vartheta=-K(\vartheta-\vartheta_0)-B\dot\vartheta$ with $\vartheta$ the relative angle about the deformed axis.
+Multiplier output gives joint reactions comparable with MBDyn's \code{.jnt} and FENIAX's \code{MultibodyConstraints}.
+Consistent initial velocities: $\dot q\leftarrow\dot q-M^{-1}\Phi_q\T(\Phi_qM^{-1}\Phi_q\T)^{-1}\Phi_q\dot q$ (minimum kinetic-energy change; identical to FENIAX's correction when $M=I$).
+
+\subsection{Level D: nonlinear intrinsic modal body}
+\label{sec:levelD}
+To port FENIAX's geometric nonlinearity MOYRA should \emph{import} rather than re-derive: the model data are numerical arrays, and the equations \eqref{eq:q1}--\eqref{eq:q2}, \eqref{eq:strainint} are a quasi-velocity system, not a Lagrangian in $q$.
+\begin{itemize}
+\item \textbf{Ingestion contract} (names as in \code{dq\_dynamic} args): $\omega$, $\phi_{1,l}$, $\psi_{2,l}$, $\Gamma_1$, $\Gamma_2$, $X_{\Delta s}$, $C^0_{ab}$, component/node topology.
+\item \textbf{Body interface:} node pose $R_n(q_2,\zeta)$ by strain integration, node twist $(v_n,w_n)=\phi_{1n}\T q_1$ (the Level-D analogue of $J_b\dot q$); gravity and wrench loading through $\eta=\sum_n\phi_{1n}\T\diag(R_n\T,R_n\T)f_n$.
+\item \textbf{Joints to other levels:} use the \emph{velocity-level} residuals of Section~\ref{sec:feniax-mb} for every body type (Level A/B give $(R,v,w)$ in closed form, Level D by \eqref{eq:strainint}); this gives one common first-order form $\dot X=F(X)-A\T\lambda$ with \eqref{eq:feniax-lambda} and Baumgarte, and is what makes a mixed model (e.g.\ Level-D wing + Level-A rigid tip) possible.
+\item \textbf{Symbolic role:} the strain-integrated product of exponentials is long and should stay numeric (JAX) in the Level-D backend; MOYRA contributes symbolic joint residuals, rigid and Level-A/B bodies, exact Jacobians for the rest, and the MATLAB/C++ export of tip kinematics for the strip aerodynamics.
+\end{itemize}
+
+\subsection{Forces, aerodynamics, trim and flutter}
+\begin{itemize}
+\item Gravity: $U=-\sum m\,\mathbf g\cdot r$ per node/body (add the missing modal gravity, $\sum_i m_i\mathbf g\cdot U_iq$ in Level~B).
+\item Strip / point aerodynamics: wrench $W$ at a frame, $Q=J_b\T W$ (existing \code{get\_fwt\_Q}); drop the stale $q_0=0$ substitution (Appendix~\ref{app:defects}, D2).
+\item Modal GAFs: $Q_a=\mathcal A_0q+\mathcal A_1\dot q+\sum_p\lambda_p$, $\dot\lambda_p=\mathcal A_{p+2}\dot q-\tfrac{2U_\infty\gamma_p}{c}\lambda_p$ appended to the state.
+\item Trim: solve $f(q_e,0)-Q(q_e)=0$ (with spring pre-load $\vartheta_0$ if used), then linearise (\code{linearise}) and, for constrained systems, project with the null space $N$ of $\Phi_q$ before forming the eigenproblem; flutter by the p-method as in FENIAX \code{P18}.
+\end{itemize}
+
+% =====================================================================
+\section{Verification ladder}
+\label{sec:verification}
+Each rung has a reference that already exists locally; acceptance numbers are those achieved by FENIAX against MBDyn, which MOYRA should match at small deflection and bracket at large.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}c L{3.6cm} L{3.4cm} X@{}}
+\toprule
+ & test & reference & acceptance\\
+\midrule
+V0 & flared-hinge FWT: fold-axis inertia, gravity potential, mirror & analytic (this report) & exact; \emph{done} (script)\\
+V1 & rigid slanted double pendulum, ground + flared hinge, 3-D & MBDyn \code{reference/*.npz}; FENIAX test & trajectory $\le2\times10^{-6}$\,m; reactions $\le5\times10^{-5}$\,N\\
+V2 & sprung hinge, free decay & same & trajectory $\le2\times10^{-6}$\,m\\
+V3 & linear FFWT fold-pair frequencies, 20$^\circ$ flare, $K=465.39$\,N\,m/rad & Nastran hinged skeleton 1.928/2.016\,Hz; FENIAX P17 1.937/2.062\,Hz; direct eigenproblem $[K_a,M_a]$+tip+fold DOF & $\le1\%$ vs the direct eigenproblem (uses \code{linearise}, \code{gen\_eigen\_problem})\\
+V4 & tunnel ROM, aero off, release under gravity & MBDyn \code{modal} joint + revolute hinge (same FEM modes, \code{femgen}) & agree to $O(|\phi|^2)$ at small deflection; report the deflection at which they separate\\
+V5 & soft wing + 0.3\,m tip, 20$^\circ$ flare, released flat (tip drop 0.43\,m) & MBDyn \code{beam3} reference; FENIAX deformed-frame joint & Level D: fold $\le0.3^\circ$, wing tip $\le2$\,mm at 60 modes; Level A/B: quantify the failure envelope\\
+V6 & mixed model: Level-D wing + Level-A tip & V5 & same as V5; checks the common velocity-level interface\\
+V7 & hinged vs locked flutter speed & FENIAX P18 (56-mode GAFs) & flutter speeds within the P18 tolerance\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+% =====================================================================
+\section{Roadmap}
+\label{sec:roadmap}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}c L{3.1cm} X L{2.4cm}@{}}
+\toprule
+ & phase & deliverable & gate\\
+\midrule
+0 & hygiene (\emph{done}) & fix \code{ModalElement.M} indexing; remove stale $q_0$ substitution, dead \code{rot\_rep}, zero \code{get\_surf\_*}; replace \code{np.diag(...)*Model...} by \code{sym.diag}; unit tests in \code{tests/} & V0\\
+1 & Level A & selectable node rotation (\code{lin}/\code{cay}/\code{exp}); orthonormality tests; hinge spring/damper on the deformed-axis angle & V3\\
+2 & Level C & joint library with multipliers, reactions, Baumgarte, Euler-parameter norm constraint, consistent initial velocities & V1, V2\\
+3 & Level B & floating-frame modal body (invariants, optional $K_{\rm geo}$), free-flying & V4\\
+4 & Level D & FENIAX array ingestion, velocity-level joint interface, mixed bodies, backend export & V5, V6\\
+5 & aero/flutter & GAF/Roger states, trim and linearisation of constrained systems & V7\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+% =====================================================================
+\section{Implementation status and verification}
+\label{sec:status}
+Parts of Section~\ref{sec:target} have since been implemented in the \code{moyra} checkout and verified; details, file map and
+reproduction commands are in \code{docs/two\_part\_plan.md}.
+
+\paragraph{Part 1 -- intrinsic wing from FENIAX data with hinged rigid bodies (\code{moyra/intrinsic}).}
+Quasi-velocity (Jourdain) equations, no multipliers: the rigid body is attached by a frame chain and its twist is
+$V_f=\Ad(T^{-1})\Phi_n\T q_1+s(\theta)\dot\theta$.  Node frames come from a numpy port of FENIAX's strain-integrated chain
+(exactly orthonormal), free flight adds the base quaternion.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}L{5.2cm} X@{}}
+\toprule
+check & result\\
+\midrule
+mass matrix and hinged-pendulum dynamics vs MOYRA's own Lagrangian & exact ($10^{-10}$), both fold signs, hinge offset, full inertia\\
+BUG wing (50 FEM modes) + rigid tip, P16 flare $+20^\circ$ & fold pair \textbf{1.9292/2.0168\,Hz} vs Nastran 1.928/2.016\,Hz\\
+FENIAX frame chain port & $3\times10^{-16}$ (frames, positions)\\
+soft-wing FFWT, 20 modes & $\theta$ vs FENIAX 0.002$^\circ$; vs MBDyn 2.4143$^\circ$ (FENIAX 2.4142$^\circ$)\\
+soft-wing FFWT, 60 modes & vs MBDyn $\theta$ \textbf{0.222$^\circ$}, wing tip 1.17\,mm (FENIAX 0.210$^\circ$, 1.07\,mm)\\
+free body, free wing + hinged tip & analytic precession; $P$, $L$, $E$ conserved to $10^{-8}$ (mutation-tested)\\
+symbolic parametric set vs numeric engine; generated MATLAB class vs Python & $10^{-9}$; \textbf{$10^{-15}$} (MATLAB R2025b)\\
+\bottomrule
+\end{tabularx}
+\end{center}
+The notebook \code{Examples/intrinsic\_2wings\_FWT\_symbolic\_set.ipynb} generates the symbolic set (\code{get\_M}, \code{get\_f},
+\code{get\_kin}, \code{get\_fwt\_*}, \dots) in the workflow of the original notebook; the hinge-node maps and wing weight in the
+symbolic set are first order in $q_2$ (discrepancy to the exact numeric engine falls 100$\times$ per 10$\times$ amplitude).
+
+\paragraph{Part 2 -- exact Euler-angle Chebyshev beam and the paper's multibody layer (\code{moyra/beam}, \code{moyra/multibody}).}
+Section tensors (triad, curvature, $\omega$-map, rotary-inertia tensor and their angle derivatives) are derived with sympy and
+assembled by Gauss quadrature; joints are velocity-level rows resolved by Udwadia--Kalaba.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}L{5.2cm} X@{}}
+\toprule
+check & result\\
+\midrule
+paper eqs.\ 5--6, 13, 17 vs toolbox & $\omega$-map columns identical; $\kappa=\vecop(E\T E')$\\
+cantilever frequencies vs Euler--Bernoulli (6 shapes) & $2\times10^{-8}$, $9\times10^{-6}$ (modes 1, 2); 0.3\,\% (mode 3)\\
+large-deflection static tip vs exact elastica & $<2\times10^{-4}L$ at $FL^2/EI=1,\,2.5$\\
+rigid double pendulum, 3-D flared hinge, U--K vs Lagrangian & $\theta$ to $10^{-6}$, residual $10^{-8}$\\
+\textbf{soft-wing FFWT, 8 beam coordinates} vs MBDyn & $\theta$ \textbf{0.214$^\circ$}, wing tip 1.03\,mm, tip end 1.79\,mm (FENIAX needs 60 modes for 0.210$^\circ$); 12 coordinates: 0.137$^\circ$\\
+\bottomrule
+\end{tabularx}
+\end{center}
+\paragraph{Floating-frame (free-free) beam (\code{FloatingBeamBody}).}
+The same shape functions with a rigid root frame that moves freely (\code{EulerChebyshevBeam.floating\_matrices} assembles
+$M$ and $\partial M/\partial q$).  With the root-frame twist $V_0=(v_0,\omega_0)$ in body axes and
+shape rates $\dot q$, $\nu=(V_0,\dot q)$, a section at arc length $s$ has, in root-frame components,
+\begin{align}
+v(s)&=v_0+\omega_0\times p(s)+P(s)\dot q=J_t\nu, & J_t&=\begin{bmatrix}I&-\sk{p}&P\end{bmatrix},\quad P=\partial p/\partial q,\\
+\omega(s)&=\omega_0+N(a)B(s)\dot q=J_r\nu, & J_r&=\begin{bmatrix}0&I&NB\end{bmatrix},
+\end{align}
+so that $T=\tfrac12\nu\T M(q)\nu$ with
+\begin{equation}
+M(q)=\int_0^L\!\rho A\,J_t\T J_t+J_r\T\Theta J_r\,\mathrm ds,\qquad \Theta=E\,\mathrm{diag}(I_x,I_y,I_z)E\T .
+\end{equation}
+The equations of motion on $SE(3)\times\mathbb R^{n_q}$ (Euler--Poincar\'e for the root frame, Lagrange for the shapes) are
+\begin{equation}
+M\dot\nu+\dot M\nu-\begin{bmatrix}\ad_{V_0}\T(M\nu)_{0:6}\\ \tfrac12\,\nu\T\,\partial_{q_k}M\,\nu\end{bmatrix}+\begin{bmatrix}0\\ \partial U/\partial q\end{bmatrix}=Q,\qquad
+Q=\int\rho A\,J_t\T R_0\T g\,\mathrm ds,
+\end{equation}
+with $\partial_{q_k}M$ assembled from $\partial_{q_k}p$, $\partial^2p/\partial q\partial q$, $\partial N/\partial a$ and $\partial\Theta/\partial a$ (all
+section tensors are sympy-derived).  The root section is the root frame ($B(0)=0$), so every free-free motion is represented
+and a rigid support (a \code{clamp} joint at the root, velocity rows $v_0=\omega_0=0$) gives back the clamped beam.  Anchors of the
+joint library are the root frame or the tip section with the Jacobians $[\,I,\,-\sk{p+Er},\,P-\sk{Er}W\,]$, $[\,0,\,I,\,W\,]$ in root axes.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}L{5.6cm} X@{}}
+\toprule
+check & result\\
+\midrule
+$M$, $\partial M/\partial q_k$ against finite differences; $\dot q$ block and Coriolis force against the clamped beam & $7\times10^{-11}$; machine precision\\
+undeformed beam: mass matrix against the straight rod ($m$, $-m\,\sk c$, $J_{\rm root}$) & $10^{-12}$\\
+free-free bending spectrum vs Euler--Bernoulli ($\beta L=4.7300,\,7.8532,\,10.9956$), 8 shapes & $7\times10^{-10}$, $1.8\times10^{-5}$, $6.6\times10^{-4}$; six exact rigid-body zeros\\
+free-free torsion spectrum $f_n=\tfrac{n}{2L}\sqrt{GJ/I_y}$, 5 shapes & $5.8\times10^{-6}$, $1.1\times10^{-3}$\\
+free flight of a deformed, spinning beam: $E$, linear and angular momentum & conserved to $2\times10^{-9}$ (integrator tolerance; mutation-tested: a missing or wrong-sign $\ad$ term gives $0.26$ / $0.58$ momentum drift, a scaled $\partial M$ gives $0.17$ energy drift)\\
+free fall under gravity: centre of mass & exact parabola ($10^{-10}$ m)\\
+\code{clamp} joint on the floating root vs clamped beam (gravity release) & $2\times10^{-10}$ in $q(t)$, velocity residual $2\times10^{-12}$\\
+beam $A$ clamped to ground, beam $B$ clamped to $A$'s tip vs one beam of length $2L$ & first three frequencies $2.4\times10^{-6}$, $8.6\times10^{-6}$, $1.3\times10^{-4}$\\
+flared sprung hinge + rigid tip on a floating wing with clamp joint vs the clamped-root formulation & $\theta$ and $q(t)$ to $2\times10^{-12}$ ($\theta$ up to $13^\circ$)\\
+\bottomrule
+\end{tabularx}
+\end{center}
+Not implemented: the paper's unsteady lifting-line aerodynamics and a closed-form symbolic export of the beam (the section tensors
+are symbolic, the beam assembly is numeric).
+
+\appendix
+\section{Identities used}
+{\small
+\begin{align*}
+\sk a\sk b&=ba\T-(a\cdot b)I, & \sk{Ra}&=R\sk aR\T\quad(R\in SO(3)),\\
+\Rot(a,\varphi)&=I+\sin\varphi\sk a+(1-\cos\varphi)\sk a^2, & \Rot(a,-\theta)&=I-\sin\theta\sk a+(1-\cos\theta)\sk a^2,\\
+Q_z(\Lambda)Q_x(\alpha)Q_z(-\Lambda)&=\Rot(a,\alpha),\quad a=Q_z(\Lambda)e_1, & \Ad_{E^{-1}}&=\begin{bmatrix}A\T&-A\T\sk r\\0&A\T\end{bmatrix},\\
+\MM\dot V-\ad_V\T\MM V&=W\quad(\text{body frame}), & \ad_V&=\begin{bmatrix}\sk\omega&\sk v\\0&\sk\omega\end{bmatrix}.
+\end{align*}}
+
+\section{Defects and open points found during the review}
+\label{app:defects}
+\textbf{Status.}  D1 is fixed in the library (\code{ModalElement.M}; regression test \code{tests/test\_elements.py}).  D2--D9 and D11 are
+fixed in the corrected notebook \code{RC\_ROM2-2wings-PopularReleaseVarCorrected\_fixed.ipynb} (built by
+\code{Examples/build\_fixed\_2wings\_notebook.py}; every item is pinned by \code{tests/test\_notebook\_fixed.py}); the original
+notebook is untouched.  D8 additionally revealed that the commented-out right-hand hinge spring was attached to the \emph{left}
+fold coordinate.  D12 is documented and a \code{unit\_norm\_constraint} is provided (the other \code{ReferenceFrame} helpers
+\code{simplify}/\code{subs}/\code{msubs}/\code{PuesdoSpatialFrame} called a non-existing constructor signature and were repaired).  D10 needs
+mass distribution/damping data that the notebook does not contain.  Also repaired: the \code{lambdify} monkey patch of
+\code{moyra/lambdify\_extension.py} (undefined names; now wraps sympy's printer with common-subexpression elimination) and the two
+old test files (\code{test\_Homogenous.py}, \code{test\_elements.py}).
+\begin{center}\scriptsize
+\begin{tabularx}{\linewidth}{@{}l L{3.0cm} X L{2.8cm}@{}}
+\toprule
+ & where & issue & fix\\
+\midrule
+D1 & \code{moyra/elements/modal\_element.py}, \code{M} & \code{M[i,i]=M\_trace[i]} with $i$ the position in \code{q\_f}, not in \code{q}: with the notebook's reduced lists the RHS kinetic energy becomes $M_0\dot q_0^2+M_2\dot q_1^2+M_4\dot q_2^2+\dots$ (potential energy is correct). Saved notebook output has $M_2$ at $[2,2]$, so it was generated by a different MOYRA. & map by coordinate: for $k$, \code{qf}: $i=$ index of \code{qf} in \code{q}; \code{M[i,i]=M\_trace[k]}\\
+D2 & notebook, \code{get\_fwt\_Q} & \code{\{q[0]:0, qd[0]:0\}} left over from the \code{Roll=1} notebook; $q_0$ is now right-wing mode~1. Second-order error in $Q$. & delete substitution\\
+D3 & notebook, \code{rot\_rep} & $u_{RHS}=Sq+[X_{b0},X_{b1},0]$ with constant $S$, so $dz/dy=(0,1,0)$, $dz/dx=(1,0,0)$ and $R_x=R_y=0$; the functions never occur in the frames. No-op. & delete\\
+D4 & notebook, \code{get\_surf\_x/z\_*} & \code{inner\_wing\_frame} has no $X_b$ dependence, so both exports are zero vectors. Used only in commented-out MATLAB. & delete or rebuild\\
+D5 & notebook, \code{np.diag([1,-1,1])*p.X\_h} & raises \code{TypeError: ModelVector.\_\_new\_\_() missing 'length'} on sympy 1.13.3; works only in the original environment. & \code{sym.diag(1,-1,1)*p.X\_h}\\
+D6 & notebook, cells 5/11/13 & \code{R\_RHS} (3$\times$3 then vector) and \code{v\_RHS} reused; re-running cell~6 after cell~11 breaks. & distinct names\\
+D7 & notebook, frames & \code{Sweep} in degrees, \code{Lambda} in radians; \code{R\_z(rad(Sweep)).R\_z(Lambda-rad(Sweep))} $\equiv$ \code{R\_z(Lambda)}; FWT frame equals $Q_z(\sigma)$ at $\theta=0$ (hinge axis independent of $\sigma$). Confirm intent. & document or simplify\\
+D8 & notebook, springs & \code{Spring}/\code{Damper} commented out: \code{k\_h}, \code{d\_h} inert (MATLAB sets \code{k\_h=1e-4}). Fine for free release. & enable for sprung cases\\
+D9 & notebook, defaults & \code{g\_v=[0,0,-1]} and comment ``the stationary point'' vs MATLAB \code{[0,0,1]} ($z$ down). & correct default/comment\\
+D10 & inner wing & no gravity ($\mathtt{grav\_pe}=0$), no modal damping. & add if MATLAB does not\\
+D11 & FWT inertia & diagonal $I_f$ only, in wing-aligned axes; products of inertia omitted (plate-like data make this small). & pass $I_{xy},I_{xz},I_{yz}$ if available\\
+D12 & Euler-parameter frames & no unit-norm constraint visible in \code{ReferenceFrame.EulerParameters} (to verify before free-flying use). & add to $\Phi$\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Assumptions and what was not verified}
+\begin{itemize}
+\item The $z$-down reading of the MATLAB convention comes from \code{ROM\_Strip.m}; the mode-shape data ($S,R,M,K$) are produced outside the notebook and were not inspected.
+\item MBDyn's integrator details are quoted from its manual and the project's validation notes; MBDyn itself was not run here.
+\item FENIAX numbers (Section~\ref{sec:compare}) are quoted from its documentation, not re-run.
+\item The symbolic checks are exact for the model in \code{verify\_ffwt\_hinge.py} (rigid inner wing); the coupled $M_{w\theta}$ blocks follow from the same frame chain but were not separately compared with an independent derivation.
+\item Level~D is a design, not an implementation; whether the strain-integrated frame can stay partly symbolic is an open question (Section~\ref{sec:levelD}).
+\end{itemize}
+
+\begin{thebibliography}{99}\small
+\bibitem{MLS} R.\,M.\ Murray, Z.\ Li, S.\,S.\ Sastry, \emph{A Mathematical Introduction to Robotic Manipulation}, CRC Press, 1994.
+\bibitem{MMM2014} P.\ Masarati, M.\ Morandini, P.\ Mantegazza, An efficient formulation for general-purpose multibody/multiphysics analysis, \emph{J.\ Comput.\ Nonlinear Dyn.} 9(4), 2014.
+\bibitem{GMM2000} P.\ Ghiringhelli, P.\ Masarati, P.\ Mantegazza, A multi-body implementation of finite volume beams, \emph{AIAA J.} 38(1), 2000.
+\bibitem{Hodges90} D.\,H.\ Hodges, A mixed variational formulation based on exact intrinsic equations for dynamics of moving beams, \emph{Int.\ J.\ Solids Struct.} 26(11), 1990.
+\bibitem{PE2011} R.\ Palacios, B.\ Epureanu, An intrinsic description of the nonlinear aeroelasticity of very flexible wings, 52nd AIAA/ASME/ASCE/AHS/ASC Structures, Structural Dynamics and Materials Conf., 2011.
+\bibitem{Baumgarte} J.\ Baumgarte, Stabilization of constraints and integrals of motion in dynamical systems, \emph{Comput.\ Methods Appl.\ Mech.\ Eng.} 1(1), 1972.
+\bibitem{Shabana} A.\,A.\ Shabana, \emph{Dynamics of Multibody Systems}, 4th ed., Cambridge Univ.\ Press, 2013.
+\bibitem{MBDynMan} MBDyn technical manual, \code{manual/tecman/*.tex}, local checkout \code{gitDev/mbdyn}; Wallrapp's stress-stiffening reference and the integrator papers are cited there.
+\bibitem{FENIAXdocs} FENIAX documentation (\code{theory\_intrinsic.md}, \code{multibody.md}, \code{multibody\_mbdyn.md}), local checkout \code{gitDev/FENIAX}; flared-hinge global-aerodynamics pattern after Cheng, Cea, Palacios (AIAA 2024-1441, 2025-0714) as cited there.
+\end{thebibliography}
+
+\end{document}

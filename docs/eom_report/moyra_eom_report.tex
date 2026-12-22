@@ -71,6 +71,7 @@ the fold-axis inertia is $a\T J_h a$; the gravity potential is $-m_f\,\mathbf g\
 \item \textbf{Defects found} (Appendix~\ref{app:defects}): \code{ModalElement.M} places the modal masses on the wrong coordinates in the current \code{gitDev/moyra} checkout (the notebook's saved output is correct, so it was produced by a different MOYRA); a stale $q_0=0$ substitution in \code{get\_fwt\_Q}; exported surface functions that evaluate to zero; dead code; inert hinge parameters.
 \item \textbf{MOYRA already has half of an MBD kernel}: a holonomic constraint hook $C(q,t)=0$ with the acceleration-level augmented system, and Euler-parameter reference frames.
 What is missing is a joint library with multipliers and reactions, stabilisation, a floating-frame modal body, exact node rotations, and an interface for FENIAX-class nonlinear modal bodies (Section~\ref{sec:target}).
+\item \textbf{The exact beam is available in closed form.} Section~\ref{sec:symbolic} gives the symbolic equations of the paper's beam, including the weight of the inner wing, with the joints resolved by Udwadia--Kalaba, and their verification.
 \end{enumerate}
 
 % =====================================================================
@@ -744,8 +745,138 @@ flared sprung hinge + rigid tip on a floating wing with clamp joint vs the clamp
 \bottomrule
 \end{tabularx}
 \end{center}
-Not implemented: the paper's unsteady lifting-line aerodynamics and a closed-form symbolic export of the beam (the section tensors
-are symbolic, the beam assembly is numeric).
+
+\section{Closed-form symbolic equations with Udwadia--Kalaba joints}
+\label{sec:symbolic}
+\code{moyra/multibody/symbolic.py} generates the equations of beams, rigid bodies and joints as explicit expressions in the states and
+in named parameters, in the variables of the SciTech 2027 paper (equation numbers ``P\,$n$'' below refer to it).  It replaces the numeric
+assembly of Section~\ref{sec:status} for code export and continuation; the numeric engine remains as the independent reference.
+
+\subsection{States and constrained system}
+Body $i$ has the coordinates $x_i=(r,\phi,q)$ and velocity states $v_i=(\dot r,\omega,\dot q)$: root position, rotation vector and beam
+coordinates; $\omega$ in inertial components (P\,1--2).  Clamped beams keep $q$ only, rigid bodies $(r,\phi)$ only.  With
+$\varphi=|\phi|$ and $R(\phi)=I+\tfrac{\sin\varphi}{\varphi}\sk\phi+\tfrac{1-\cos\varphi}{\varphi^2}\sk\phi^2$,
+\begin{equation}
+\dot x=G(x)v,\qquad G_i=\diag(I,T^{-1}(\phi),I),\qquad
+T^{-1}=I-\tfrac12\sk\phi+\frac{1-\tfrac\varphi2\cot\tfrac\varphi2}{\varphi^2}\sk\phi^2 .
+\end{equation}
+The coefficient equals the one of P\,11 but is regular at $\varphi=\pi$; $\varphi^2$ is offset by $10^{-20}$ in the generated code, so
+$\phi=0$ needs no special case.  $T^{-1}$ is singular at $\varphi=2\pi$, as in the paper.  The unconstrained equations and the joints are
+\begin{equation}
+M(x)\dot v+f(x,v)=Q(x,v),\qquad A(x)\dot v=b(x,v)=-\dot A v-\alpha A v ,
+\label{eq:symuk}
+\end{equation}
+and the constrained acceleration follows from Udwadia and Kalaba (P\,34--36),
+\begin{equation}
+M=\mathcal R\T\mathcal R,\quad C=A\mathcal R^{-1},\quad a=M^{-1}(Q-f),\quad \dot v=a+\mathcal R^{-1}C^{+}(b-Aa),\quad
+F_c=\mathcal R\T C^{+}(b-Aa),
+\end{equation}
+with $\mathcal R$ the Cholesky factor and $F_c$ the generalised constraint force.  All of $M,f,Q,A,b,G$ are closed-form; the Cholesky
+factorisation and the pseudo-inverse are the only numerical linear algebra, as in the paper.
+
+\subsection{Beam in closed form}
+\label{sec:symbeam}
+The section angles are $a(\xi)=B(\xi)q$, $\xi=s/L$.  With $N$ Gauss--Legendre points $\xi_j$ and weights $w_j$ on $[0,1]$ and the Lagrange
+polynomials $\ell_j$ of these points, the position integral is evaluated with one set of stations for all sections:
+\begin{equation}
+\bar p(\xi_i)=L\sum_jW_{ij}\,\bar e_y(a_j),\quad W_{ij}=\int_0^{\xi_i}\!\!\ell_j\,\dd\xi,\qquad
+\bar p(1)=L\sum_jw_j\bar e_y(a_j),\qquad \sum_iw_iW_{ij}=w_j(1-\xi_j).
+\end{equation}
+The tip value is the paper's rule (P\,20); the last identity is exact and gives the centre of mass without a double sum.
+Overbars denote body-frame components, $P_i=\partial\bar p(\xi_i)/\partial q$, $\bar\omega=R\T\omega$.  $\hat K(a)$ is the map of the
+curvature, $\kappa=\hat K a'$; it also gives the angular velocity in section axes,
+\begin{equation}
+\omega^{\rm s}=\bar E\T\bar\omega+\hat K\dot a,\qquad
+\alpha^{\rm s}_*=\dot{\hat K}\dot a+(\bar E\T\bar\omega)\times\omega^{\rm s},\qquad
+h=\mathbb I\,\alpha^{\rm s}_*+\omega^{\rm s}\times\mathbb I\,\omega^{\rm s},\quad \mathbb I=\diag(I_x,I_y,I_z).
+\end{equation}
+Asterisks mark accelerations evaluated with $\dot v=0$.  For the section positions
+\begin{equation}
+a_{*i}=\bar\omega\times(\bar\omega\times\bar p_i)+2\bar\omega\times P_i\dot q+L\sum_jW_{ij}\,\ddot{\bar e}_{y*}(a_j,\dot a_j).
+\end{equation}
+Virtual power (Jourdain) with $m=\rho L$ then gives, for $\dot q$ and for the root frame,
+\begin{align}
+M_{qq}&=m\sum_iw_iP_i\T P_i+L\sum_jw_j(\hat KB)_j\T\mathbb I(\hat KB)_j,\\
+f_q&=m\sum_iw_iP_i\T a_{*i}+L\sum_jw_j\Big[(\hat KB)_j\T h_j+\Big(\frac{\partial\kappa}{\partial q}\Big)_j\T S\kappa_j\Big],\\
+M_{\omega q}&=R\Big[m\sum_iw_i\sk{\bar p_i}P_i+L\sum_jw_j\bar E_j\mathbb I(\hat KB)_j\Big],\\
+M_{\omega\omega}&=R\Big[-m\sum_iw_i\sk{\bar p_i}^2+L\sum_jw_j\bar E_j\mathbb I\bar E_j\T\Big]R\T,\\
+f_\omega&=R\Big[m\sum_iw_i\,\bar p_i\times a_{*i}+L\sum_jw_j\bar E_jh_j\Big],\\
+M_{rr}&=mI,\quad M_{r\omega}=-m\sk{R\bar p_c},\quad M_{rq}=mR\,P_c,\quad f_r=mR\,a_{*c},
+\end{align}
+with $\bar p_c=L\sum_jw_j(1-\xi_j)\bar e_y(a_j)$, $P_c=\partial\bar p_c/\partial q$ and $S$ the section stiffness.  No derivative of $M$
+is needed, which keeps the expressions short.
+
+\subsection{Weight of the inner wing}
+\label{sec:gravity}
+\paragraph{Exact beam.} The weight is part of every generated beam (parameters $g$, \code{g\_v}):
+\begin{equation}
+V_g=-m\,\mathbf g\cdot(r+R\bar p_c),\qquad Q_g=\big(m\,\mathbf g,\ \ mR\bar p_c\times\mathbf g,\ \ mP_c\T R\T\mathbf g\big).
+\end{equation}
+\paragraph{Modal wing of the tunnel notebook (defect D10).} For linear mode shapes $\varphi_k$ the displacement work of the weight is linear in $q$:
+\begin{equation}
+V_g=-\mathbf g\T S_gq,\qquad S_g=\int\varphi\,\dd m=\sum_nm_n\big(\varphi^t_n+\varphi^r_n\times d_n\big)=T\T M_{gg}\Phi ,
+\end{equation}
+with nodal masses $m_n$ at offsets $d_n$, or the FE mass matrix $M_{gg}$ and the rigid translations $T$.  \code{ModalElement} accepts
+$S_g$ and the notebook exports it as a parameter (3 $\times$ modes).  It defaults to zero because the mass distribution is not in the
+notebook: \emph{the modal model has no wing weight until} \code{S\_g} \emph{is assigned}.
+$K$ is not updated by the static load; the exact beam has no such restriction.
+
+\subsection{Joints}
+An anchor at the tip of a beam with offset $d$ in the section triad $E=R\bar E(1)$ has (P\,37, 42)
+\begin{align}
+\omega_a&=\omega+R\bar E\hat KB\dot q, & \dot p_a&=\dot r+\omega\times R\bar p+RP\dot q+\omega_a\times Ed,\\
+\dot\omega_{a*}&=\omega\times R\bar E\hat K\dot a+R\bar E\dot{\hat K}\dot a, &
+\ddot p_{a*}&=R\,a_*(1)+\dot\omega_{a*}\times Ed+\omega_a\times(\omega_a\times Ed).
+\end{align}
+With hinge triad $[h,n_1,n_2]=E_AR_{AB}Q_z(\Lambda)$ carried by the deformed section of $A$ (P\,40), the rows of a revolute joint are
+\begin{equation}
+\Phi_v=\begin{bmatrix}\dot p_B-\dot p_A\\ n_i\cdot(\omega_B-\omega_A)\end{bmatrix},\qquad
+b=-\begin{bmatrix}\ddot p_{B*}-\ddot p_{A*}\\ (\omega_A\times n_i)\cdot(\omega_B-\omega_A)+n_i\cdot(\dot\omega_{B*}-\dot\omega_{A*})\end{bmatrix}-\alpha\Phi_v ;
+\end{equation}
+a clamp uses all three components of $\omega_B-\omega_A$.  $\dot Av$ is thus exact, whereas the numeric engine uses finite differences.
+The fold angle is not a state: $\theta=\operatorname{atan2}(n_2\cdot n_1^B,\,n_1\cdot n_1^B)$ with $n_1^B$ fixed in $B$.  A hinge spring and damper
+apply $\mp J_\omega\T h\,[k(\theta-\theta_0)+d\,\dot\theta]$ to $B$ and $A$.  For a mirrored (left) wing the flare angle, the chordwise
+centre-of-mass offset, two products of inertia and the coupling stiffness $EI_{12}$ change sign (curvature is an axial vector).
+
+\subsection{Generated code}
+Expressions are kept as a sequence of named intermediates and can be expanded to a \code{SymbolicModel} for small beams.  With
+$4+2+2$ shape functions and $N=12$ the model (28 states, 5 joint rows) has 2654 intermediates and is generated in about 2\,s; one evaluation of all matrices takes
+0.5\,ms in Python and one \code{get\_dUdt} call about 1\,ms in MATLAB.  The MATLAB class contains \code{get\_system}, \code{get\_dUdt} (state derivative for
+\code{ode15s}, optional external generalised force), the single matrices, energies, fold angle, tip kinematics and the generalised force of a wrench on the wingtip.
+\code{Examples/beam\_uk\_FFWT\_symbolic\_set.ipynb} shows the workflow.
+
+\subsection{Verification}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}L{6.4cm} X@{}}
+\toprule
+check (\code{tests/test\_beam\_symbolic.py}) & result\\
+\midrule
+$M,f,Q$ (clamped and floating) vs the numeric engine, shape amplitudes $\sim0.15$ / $0.3$ rad & relative difference $10^{-7}$ / $10^{-6}$ for $N=10$, $3\times10^{-9}$ / $4\times10^{-8}$ for $N=12$, $3\times10^{-13}$ / $2\times10^{-11}$ for $N=16$\\
+$f-Q$ vs Lagrange's equations of the generated $T$, $U$ (expanded, 2 shapes) & $<10^{-11}$\\
+$b$ vs differentiated $A$ along $\dot x=Gv$ at a constraint-violating state & $<10^{-7}$ (finite differences)\\
+two floating beams (welded root, right-angle elbow with offset) + offset flared sprung hinge + rigid tip, 52 states, 17 rows, release under gravity & energy $4\times10^{-13}$ of the peak kinetic energy; joint gaps $2\times10^{-13}$\,m\\
+soft-wing FFWT, 8 beam coordinates, vs MBDyn, 2\,s & $\theta$ \textbf{0.214$^\circ$}, wing tip 1.03\,mm, tip end 1.79\,mm (as the numeric engine); hinge gap $10^{-13}$\,m\\
+floating wing welded to the ground vs clamped wing; left vs right wing & same accelerations; mirror images to $10^{-8}$\\
+static tip deflection of the wing under its own weight vs $\rho gL^4/8EI$ & $4\times10^{-5}$\\
+static fold angle of the FFWT with / without the weight of the inner wing & $18.87^\circ$ / $20.47^\circ$; wing tip $-0.228$ / $-0.116$\,m\\
+generated MATLAB class vs Python, all functions; \code{ode15s} over 1\,s vs Python & $<10^{-10}$ relative; 8 digits\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Corrections made during this step}
+\begin{itemize}
+\item \textbf{Equilibrium of jointed systems.} \code{analysis.equilibrium} solved for all kinematic states independently.  With velocity-level joints every
+relative pose has zero constraint residual at rest, so it converged to a mis-assembled hinge: in the soft-wing case the hinge-angle state was
+$23.8^\circ$ while the bodies were at $-12.3^\circ$ with the axes $6.4^\circ$ apart.  Every Newton update now follows a motion that satisfies $A(x)v=0$; the
+result is $18.87^\circ$ in both, and the numeric and symbolic systems agree to $10^{-7}$.  Time histories were not affected.
+\item \textbf{Linearisation.} The Jacobian of the full state has defective zero eigenvalues (constraint-violating directions) that finite differences scatter to
+$\pm2\times10^{-3}$.  \code{analysis.constrained\_jacobian} linearises in the $2(n-\operatorname{rank}A)$ minimal states and has none; use it for stability.
+\item \textbf{\code{lambdify} patch.} Expressions given as strings or dictionaries were evaluated to something else; they now bypass the patch.
+\end{itemize}
+
+Not implemented: the paper's unsteady lifting-line aerodynamics, structural damping (P\,24--25), initial curvature and kinks (P\,12, 22), a
+centre of mass away from the beam axis, and spanwise-varying section properties.
 
 \appendix
 \section{Identities used}
@@ -764,8 +895,8 @@ fixed in the corrected notebook \code{RC\_ROM2-2wings-PopularReleaseVarCorrected
 \code{Examples/build\_fixed\_2wings\_notebook.py}; every item is pinned by \code{tests/test\_notebook\_fixed.py}); the original
 notebook is untouched.  D8 additionally revealed that the commented-out right-hand hinge spring was attached to the \emph{left}
 fold coordinate.  D12 is documented and a \code{unit\_norm\_constraint} is provided (the other \code{ReferenceFrame} helpers
-\code{simplify}/\code{subs}/\code{msubs}/\code{PuesdoSpatialFrame} called a non-existing constructor signature and were repaired).  D10 needs
-mass distribution/damping data that the notebook does not contain.  Also repaired: the \code{lambdify} monkey patch of
+\code{simplify}/\code{subs}/\code{msubs}/\code{PuesdoSpatialFrame} called a non-existing constructor signature and were repaired).  D10: the weight of the inner wing is
+implemented (Section~\ref{sec:gravity}) and becomes active once \code{S\_g} is assigned; modal damping is still open.  Also repaired: the \code{lambdify} monkey patch of
 \code{moyra/lambdify\_extension.py} (undefined names; now wraps sympy's printer with common-subexpression elimination) and the two
 old test files (\code{test\_Homogenous.py}, \code{test\_elements.py}).
 \begin{center}\scriptsize
@@ -782,9 +913,10 @@ D6 & notebook, cells 5/11/13 & \code{R\_RHS} (3$\times$3 then vector) and \code{
 D7 & notebook, frames & \code{Sweep} in degrees, \code{Lambda} in radians; \code{R\_z(rad(Sweep)).R\_z(Lambda-rad(Sweep))} $\equiv$ \code{R\_z(Lambda)}; FWT frame equals $Q_z(\sigma)$ at $\theta=0$ (hinge axis independent of $\sigma$). Confirm intent. & document or simplify\\
 D8 & notebook, springs & \code{Spring}/\code{Damper} commented out: \code{k\_h}, \code{d\_h} inert (MATLAB sets \code{k\_h=1e-4}). Fine for free release. & enable for sprung cases\\
 D9 & notebook, defaults & \code{g\_v=[0,0,-1]} and comment ``the stationary point'' vs MATLAB \code{[0,0,1]} ($z$ down). & correct default/comment\\
-D10 & inner wing & no gravity ($\mathtt{grav\_pe}=0$), no modal damping. & add if MATLAB does not\\
+D10 & inner wing & no gravity ($\mathtt{grav\_pe}=0$), no modal damping. & \code{S\_g} (Section~\ref{sec:gravity}); damping open\\
 D11 & FWT inertia & diagonal $I_f$ only, in wing-aligned axes; products of inertia omitted (plate-like data make this small). & pass $I_{xy},I_{xz},I_{yz}$ if available\\
 D12 & Euler-parameter frames & no unit-norm constraint visible in \code{ReferenceFrame.EulerParameters} (to verify before free-flying use). & add to $\Phi$\\
+D13 & \code{symbolic\_model.py}, \code{\_gen\_cxx} & uses the undefined names \code{unknown\_vars} and \code{param\_string}: \code{to\_cxx\_class} always raises. Present before this work. & open\\
 \bottomrule
 \end{tabularx}
 \end{center}

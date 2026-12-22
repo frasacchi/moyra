@@ -1,7 +1,7 @@
-# MOYRA: two-part work -- status and results (2026-12-17)
+# MOYRA: two-part work -- status and results (2026-12-22)
 
 Companion to `docs/eom_report/moyra_eom_report.tex` (theory and comparison with FENIAX/MBDyn).
-Everything below is covered by tests in `tests/` (`pytest tests`); nothing is committed.
+Everything below is covered by tests in `tests/` (`pytest tests`); committed on the local branch `feature/intrinsic-beam-uk`.
 
 ## Part 1 -- EoM from mode shapes + hinged rigid bodies (FENIAX intrinsic wing)   **done (M1-M6)**
 
@@ -59,7 +59,7 @@ tip triad / clamp, hinge offset, spring/damper), `system.py` (Udwadia-Kalaba, `P
 | U-K layer: rigid double pendulum, ground hinge + 3-D flared hinge vs moyra Lagrangian | theta 1e-6, constraint residual 1e-8; velocity feedback damps inconsistent initial velocity |
 | **FFWT soft wing, only 8 beam coordinates** (4 bend, 2 chordwise, 2 twist) + flared sprung hinge, 2 s | vs MBDyn: theta **0.214 deg**, wing tip 1.03 mm, tip end 1.79 mm, velocity residual 1e-10 -- the accuracy FENIAX needs 60 FEM modes for |
 | same with 12 coordinates | theta 0.137 deg, wing tip 0.90 mm, tip end 1.61 mm |
-| equilibrium + linearisation (explicit ODE, redundant states as zero eigenvalues) | residual 1e-8; stable; 1st frequency in the expected range |
+| equilibrium + linearisation (corrected 2026-12-22: the hinge now stays assembled; `constrained_jacobian` in the minimal states) | fold 18.87 deg in state and geometry; symbolic == numeric 1e-7 |
 
 ### Floating-frame (free-free) beam   **done** (`EulerChebyshevBeam.floating_matrices/mass_force_floating`, `multibody.FloatingBeamBody`)
 
@@ -80,8 +80,16 @@ Rigid root frame (`x = (r0, quaternion, q)`, `u = (v0, w0, q_dot)`) + the same E
 | beam A clamped to ground + beam B clamped to A's tip == one beam of length 2L | f1..f3: 2.4e-6, 8.6e-6, 1.3e-4 |
 | flared sprung hinge + rigid tip on a floating wing (clamp joint) == clamped formulation (theta to 13 deg) | 2e-12 |
 
-Not done: the paper's unsteady lifting-line aerodynamics (P2.4), symbolic closed-form export of the beam (the section tensors are
-symbolic; the beam assembly is numeric), mean-axis/free-free mode-shape reduction of the floating beam.
+### Closed-form symbolic export with Udwadia-Kalaba joints   **done** (`moyra/multibody/symbolic.py`)
+
+`SymbolicBeam` (clamped/floating, weight included), `SymbolicRigidBody`, `SymbolicJoint` (clamp, flared revolute with offset and spring/damper,
+spherical), `SymbolicMultibodySystem` (`M, f, Q, A, b, G` as explicit functions of `U = [x; v]` and named parameters; `evaluate`,
+`numeric_rhs`, `closed_form`, `symbolic_model`, `export_matlab`), `ffwt_system` (one or two wings with folding tips).  States as in the paper
+(rotation vector, inertial angular velocity).  Notebook: `Examples/beam_uk_FFWT_symbolic_set.ipynb`; tests: `tests/test_beam_symbolic.py`;
+equations and results: report, section "Closed-form symbolic equations with Udwadia-Kalaba joints".
+
+Not done: the paper's unsteady lifting-line aerodynamics (P2.4), structural damping (paper eqs. 24-25), centre of mass off the beam axis,
+spanwise-varying section properties, mean-axis/free-free mode-shape reduction of the floating beam.
 
 ## Hygiene (review defects)   **done**
 | item | where | status |
@@ -90,7 +98,8 @@ symbolic; the beam assembly is numeric), mean-axis/free-free mode-shape reductio
 | `lambdify` monkey patch (undefined names) | `moyra/lambdify_extension.py`, `moyra/__init__.py` | rewritten: wraps sympy's printer, CSE via `cses=`, falls back to plain sympy |
 | D2-D9, D11 notebook defects | `Examples/build_fixed_2wings_notebook.py` -> `RC_ROM2-2wings-PopularReleaseVarCorrected_fixed.ipynb` (next to the original; original untouched) | fixed, `tests/test_notebook_fixed.py` (45 s setup) |
 | D8 extra: commented RHS hinge spring pointed at the LHS coordinate (`q[Modes+1]`) | same | fixed behind `HINGE_SPRING_DAMPER` |
-| D10 inner-wing gravity / modal damping | -- | not changed (needs wing mass distribution / damping data) |
+| D10 inner-wing gravity | `ModalElement(S_g=, grav_vec=)`, notebook parameter `S_g` (3 x Modes, default 0: must be filled from the FE model) | done; modal damping open |
+| D13 `SymbolicModel._gen_cxx` uses undefined `unknown_vars`, `param_string` (C++ export always raises; older than this work) | `moyra/symbolic_model.py` | open |
 | D12 Euler parameters unit norm; `ReferenceFrame.simplify/subs/msubs/PuesdoSpatialFrame` called non-existing signatures | `moyra/frames/reference_frame.py` | documented, `unit_norm_constraint`, repaired; `tests/test_reference_frame.py` |
 | `HomogenousFrame.PuesdoSpatialFrame` wrong constructor call | `moyra/frames/homogenous_frame.py` | fixed |
 | old tests `test_Homogenous.py`, `test_elements.py` | `tests/` | rewritten for the current API (real assertions) |
@@ -110,9 +119,6 @@ The same D2/D5 patterns exist in the sibling notebooks (`RC_ROM2-2wings-finalRel
    converts to plain `sympy.Matrix` before arithmetic.
 
 ## Git
-Nothing is committed.  New: `moyra/intrinsic/`, `moyra/beam/`, `moyra/multibody/`, `tests/test_intrinsic*.py`, `tests/test_beam*.py`,
-`tests/test_multibody_uk.py`, `tests/test_notebook_fixed.py`, `tests/test_reference_frame.py`, `tests/ffwt_*.py`, `tests/data/`,
-`tests/matlab_roundtrip_check.py`, `Examples/intrinsic_2wings_FWT_symbolic_set.ipynb`, `Examples/build_fixed_2wings_notebook.py`, `docs/`.
-Edited: `moyra/__init__.py`, `moyra/lambdify_extension.py`, `moyra/elements/modal_element.py`, `moyra/frames/{reference_frame,homogenous_frame}.py`,
-`tests/test_Homogenous.py`, `tests/test_elements.py`.  Outside the repo: `RC_ROM2-2wings-PopularReleaseVarCorrected_fixed.ipynb` (next to the
-original).  Your local changes (`nonlinear_element.py`, `export_modal_dlm.py`) are untouched.
+Local branch `feature/intrinsic-beam-uk` (not pushed).  Not committed, because they are the owner's own edits: `moyra/elements/nonlinear_element.py`,
+`moyra/export_modal_dlm.py`; the report PDF is a build product.  Outside the repo: `RC_ROM2-2wings-PopularReleaseVarCorrected_fixed.ipynb`
+(next to the original, written by `Examples/build_fixed_2wings_notebook.py`).

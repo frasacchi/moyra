@@ -30,6 +30,7 @@ def rel(a, b):
 
 def benchmark(system, K=1.0, C=0.01):
     """Parameters of the FENIAX/MBDyn soft-wing case (tests/ffwt_beam_case.py) for :func:`ffwt_system`."""
+    system.set_values(alpha=0, Sweep_w=0, Sweep_f=0)
     Phi0 = np.load(F.DATA)["b1_phi1l"][:, :, 0]
     M6 = F.T6 @ np.linalg.inv(Phi0.T @ Phi0) @ F.T6.T
     m = M6[0, 0]
@@ -214,12 +215,69 @@ def test_welded_floating_wing_is_the_clamped_wing(ffwt):
 
 def test_left_wing_mirrors_right_wing():
     s = ffwt_system(3, 1, 1, n_s=10, sides=("R", "L"), offset=True)
-    s.set_values(**WING, **TIP, X_h=(0.02, 0.05, 0.01), Lambda=0.4, k_h=0.3)
+    s.set_values(**WING, **TIP, X_h=(0.02, 0.05, 0.01), Lambda=0.4, k_h=0.3, Sweep_w=0.35, Sweep_f=-0.2)
     sol = solve_ivp(s.numeric_rhs(), (0, 0.3), s.initial_state(), rtol=1e-9, atol=1e-11, method="DOP853")
     out = s.compile([s.funcs[k] for k in ("get_fold_R", "get_fold_L", "get_pos_wing_R", "get_pos_wing_L")])
     R, L, pR, pL = out(sol.y[:, -1], s.parameter_vector())
     assert abs(R[0, 0]) > 0.05 and np.isclose(R[0, 0], L[0, 0], atol=1e-8)
     assert np.allclose(pR[:, 0] * [1, -1, 1], pL[:, 0], atol=1e-8)
+
+
+def test_swept_ffwt_matches_numeric_engine(ffwt):
+    """Wing sweep, wingtip sweep and flare all different: the numeric engine knows no sweep, so the same case is set up there in
+    wing axes (gravity is along z), with the rotated hinge line and the rotated mass matrix of the tip."""
+    sw, sf, lam = -0.35, 0.25, -0.5
+    s = benchmark(ffwt, C=0.05)
+    s.set_values(X_f=(0.04, 0.15, 0.01), Sweep_w=sw, Sweep_f=sf, Lambda=lam)
+    U0 = s.initial_state()
+    out = s.compile([s.funcs[k] for k in ("get_gap_R", "get_fold_R", "get_pos_wing_R", "get_fwt_R_A")])
+    P = s.parameter_vector()
+    Rz = lambda a: Rotation.from_rotvec([0, 0, a]).as_matrix()
+    gap, th0, tip0, A0 = out(U0, P)
+    assert np.abs(gap).max() < 1e-14 and abs(th0[0, 0]) < 1e-14
+    assert np.allclose(tip0[:, 0], [-np.sin(sw), np.cos(sw), 0]) and np.allclose(A0, Rz(sf))
+    val = lambda k: np.array(getattr(s.p, k).value)
+    m, c, I = val("m_f"), val("X_f"), val("I_f")
+    cx = np.array([[0, -c[2], c[1]], [c[2], 0, -c[0]], [-c[1], c[0], 0]])
+    Ic = np.array([[I[0], I[3], I[4]], [I[3], I[1], I[5]], [I[4], I[5], I[2]]])
+    M6 = np.block([[m * np.eye(3), -m * cx], [m * cx, Ic - m * cx @ cx]])
+    T = np.kron(np.eye(2), Rz(sf - sw))  # tip axes -> wing axes
+    sysm, y0, beam, wing, tip, d = F.build(4, 2, 2, C=0.05)
+    from moyra.multibody import Joint, MultibodySystem, RigidBody
+
+    tip = RigidBody(T @ M6 @ T.T, gravity=wing.gravity)
+    hinge = Joint("revolute", wing, tip, axis=Rz(lam - sw) @ [1, 0, 0], stiffness=1.0, damping=0.05)
+    ref = MultibodySystem([wing, tip], [hinge])
+    t = np.linspace(0, 0.4, 9)
+    kw = dict(method="DOP853", rtol=1e-9, atol=1e-11, t_eval=t)
+    a, b = solve_ivp(s.numeric_rhs(), (0, 0.4), U0, **kw), solve_ivp(ref.rhs, (0, 0.4), y0, **kw)
+    fold = np.array([out(u, P)[1][0, 0] for u in a.y.T])
+    assert np.ptp(fold) > 0.1 and np.abs(a.y[4:8]).max() > 1e-3  # chordwise bending and twist take part
+    assert np.abs(a.y[:8] - b.y[:8]).max() < 1e-6 and np.abs(fold - b.y[ref.NX]).max() < 1e-6
+    assert max(np.abs(out(u, P)[0]).max() for u in a.y.T) < 1e-8
+
+
+def test_sweep_and_flare_angles_are_those_of_the_tunnel_notebook():
+    """Folded tip orientation of the rigid wing equals the notebook chain ``R_z(Lambda) R_x(-q) R_z(Sweep - Lambda)`` and does not depend
+    on the wing sweep; the notebook counts the fold angle about the opposite direction."""
+    s = ffwt_system(1, 0, 0, n_s=4, sides=("R", "L"))
+    lam, sf = 0.3, 0.45
+    Rx, Rz = (lambda a: Rotation.from_rotvec([a, 0, 0]).as_matrix()), (lambda a: Rotation.from_rotvec([0, 0, a]).as_matrix())
+    fun = s.compile([s.funcs["get_fold_R"], s.funcs["get_fold_L"], s.funcs["get_gap_R"], s.funcs["get_gap_L"], s.A])
+    for sw in (0.0, 0.6):
+        s.set_values(Lambda=lam, Sweep_w=sw, Sweep_f=sf)
+        U = s.initial_state()
+        r = {k: s.slices[f"fwt_{k}"].start for k in "RL"}
+        q = -0.8
+        A = {"R": Rz(lam) @ Rx(-q) @ Rz(sf - lam), "L": Rz(-lam) @ Rx(q) @ Rz(lam - sf) @ np.diag([-1, -1, 1])}  # beam axes point outboard
+        w = {"R": Rz(lam) @ [1, 0, 0], "L": Rz(-lam) @ [1, 0, 0]}
+        for k in "RL":
+            U[r[k] + 3 : r[k] + 6] = Rotation.from_matrix(A[k]).as_rotvec()
+            U[s.n + r[k] + 3 : s.n + r[k] + 6] = w[k]  # rotation about the notebook's hinge line
+        fR, fL, gR, gL, C = fun(U, s.parameter_vector())
+        assert np.isclose(fR[0, 0], -q, atol=1e-13) and np.isclose(fL[0, 0], -q, atol=1e-13)
+        assert max(np.abs(gR).max(), np.abs(gL).max()) < 1e-13
+        assert np.abs(C @ U[s.n :]).max() < 1e-13  # allowed by the joints: same hinge line
 
 
 def test_closed_form_contains_only_states_and_parameters():
@@ -243,14 +301,14 @@ def test_closed_form_contains_only_states_and_parameters():
 @pytest.mark.skipif(find_matlab() is None, reason="MATLAB not found")
 def test_generated_matlab_class_matches_python(ffwt, tmp_path):
     s = benchmark(ffwt)
-    s.set_values(alpha=0.5)
+    s.set_values(alpha=0.5, Sweep_w=0.35, Sweep_f=-0.2)
     s.export_matlab(str(tmp_path), "UK_CHECK")
     rng = np.random.default_rng(8)
     U, Xi, W = np.r_[rng.normal(size=s.n) * 0.2, rng.normal(size=s.n)], rng.normal(size=3), rng.normal(size=6)
     P = s.parameter_vector()
     M, f, Q, A, b, xd = s.evaluate(U)
-    ref = dict(M=M, f=f, Q=Q, A=A, b=b, dU=s.rhs(0, U))
-    calls = dict(M="get_M(p,U)", f="get_f(p,U)", Q="get_Q(p,U)", A="get_A(p,U)", b="get_b(p,U)", dU="get_dUdt(p,U)")
+    ref = dict(M=M, f=f, Q=Q, A=A, b=b, dU=s.rhs(0, U), U0=s.initial_state())
+    calls = dict(M="get_M(p,U)", f="get_f(p,U)", Q="get_Q(p,U)", A="get_A(p,U)", b="get_b(p,U)", dU="get_dUdt(p,U)", U0="get_U0(p)")
     point = {**{s.Xi[i, 0]: float(Xi[i]) for i in range(3)}, **{s.W[i, 0]: float(W[i]) for i in range(6)}}
     for k, e in {"get_KE": s.T, "get_PE": s.U, "get_G": s.G, **s.funcs}.items():
         args = "".join(f",{v}" for v in ("W", "Xi") if f"{v}[" in str(e))
@@ -259,6 +317,16 @@ def test_generated_matlab_class_matches_python(ffwt, tmp_path):
         np.savetxt(tmp_path / f"{k}.csv", x, delimiter=",", fmt="%.17g")
     lines = ["p = UK_CHECK(); rd = @(k) readmatrix([k '.csv']); U = rd('U'); Xi = rd('Xi'); W = rd('W'); fid = fopen('result.txt','w');"]
     lines += [f"a = {c}; r = rd('ref_{k}'); fprintf(fid,'%s %.3e\\n','{k}',max(abs(a(:)-reshape(r,[],1)))/max(1,max(abs(r(:)))));" for k, c in calls.items()]
+    # assembled initial state of both wings, without sweep (left tip turned by exactly pi) and with sweep
+    two = ffwt_system(1, 0, 0, n_s=4, sides=("R", "L"))
+    two.export_matlab(str(tmp_path), "UK_TWO")
+    for i, (sw, sf) in enumerate([(0.0, 0.0), (-0.4, 0.3)]):
+        two.set_values(Sweep_w=sw, Sweep_f=sf)
+        lines.append(f"p2 = UK_TWO(); p2.Sweep_w = {sw}; p2.Sweep_f = {sf}; V = get_U0(p2);")
+        for k in ("get_fwt_L_A", "get_fwt_R_A", "get_gap_L", "get_gap_R", "get_fold_L"):
+            ref[f"{k}{i}"], calls[f"{k}{i}"] = two.compile([two.funcs[k]])(two.initial_state(), two.parameter_vector())[0], k
+            np.savetxt(tmp_path / f"ref_{k}{i}.csv", ref[f"{k}{i}"], delimiter=",", fmt="%.17g")
+            lines.append(f"a = {k}(p2,V); r = rd('ref_{k}{i}'); fprintf(fid,'%s %.3e\\n','{k}{i}',max(abs(a(:)-reshape(r,[],1))));")
     (tmp_path / "check.m").write_text("\n".join(lines).replace("reshape(r,[],1)", "reshape(r,numel(r),1)") + "\nfclose(fid);\n")
     subprocess.run([find_matlab(), "-batch", "check"], cwd=tmp_path, check=True, capture_output=True, timeout=600)
     res = dict(line.split() for line in (tmp_path / "result.txt").read_text().splitlines())

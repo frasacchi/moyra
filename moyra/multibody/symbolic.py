@@ -145,7 +145,7 @@ class SymbolicBody:
     def _frame(self, tape, x, v):
         """Body-frame pose, twist and kinematic matrix from the states."""
         if self.clamped:
-            self.r, self.R = self.r0, self.R0
+            self.r, self.R = tape.let(self.r0), tape.let(self.R0)
             self.vr, self.w = ZERO3, ZERO3
             self.G = sp.eye(self.nq)
         else:
@@ -614,49 +614,59 @@ class SymbolicMultibodySystem:
         return np.array([v for _, v in self._parameters()])
 
     # ------------------------------------------------------------------ states
-    def initial_state(self, eps=0.0):
-        """Undeformed system at rest, assembled along the joints (paper eq. 38): ``U = [x; 0]``.
+    def assembled_poses(self):
+        """Symbolic ``{body: (r, R)}`` of the undeformed system assembled along the joints (paper eq. 38).
 
         Every floating body is placed so that its joint to an already placed body (or the ground) is closed; bodies without
-        such a joint start at their ``r0, R0``.
+        such a joint are placed at their ``r0, R0``.
         """
-        num = lambda e: np.array(sp.Matrix(e).xreplace({k: v for k, v in self._parameters()}).evalf().tolist(), dtype=float)
-        pose = {b.name: (num(b.r0).ravel(), num(b.R0)) for b in self.bodies if b.clamped}
+        pose = {b.name: (b.r0, b.R0) for b in self.bodies if b.clamped}
 
         def anchor(body, at, offset):
             """Undeformed anchor in the body frame."""
             tip = isinstance(body, SymbolicBeam) and at != "root"
-            return num(list(offset)).ravel() + (np.array([0, float(getattr(self.p, f"L_{body.params}").value), 0]) if tip else 0.0)
+            return sp.Matrix(list(offset)) + (sp.Matrix([0, getattr(self.p, f"L_{body.params}"), 0]) if tip else ZERO3)
 
         todo = [b for b in self.bodies if not b.clamped]
+        placed = lambda b: b is None or b.name in pose
         while todo:
-            placed = None
             for j in self.joints:
-                known = lambda b: b is None or b.name in pose
-                rest = num(j.R_rest)
-                oA = num(list(j.offsetA)).ravel() if j.A is None else anchor(j.A, j.atA, j.offsetA)
-                if known(j.A) and j.B in todo:
-                    rA, RA = (np.zeros(3), np.eye(3)) if j.A is None else pose[j.A.name]
-                    RB = RA @ rest
-                    placed, pose[j.B.name] = j.B, (rA + RA @ oA - RB @ anchor(j.B, j.atB, j.offsetB), RB)
-                elif j.B is not None and known(j.B) and j.A in todo:
-                    rB, RB = pose[j.B.name]
-                    RA = RB @ rest.T
-                    placed, pose[j.A.name] = j.A, (rB + RB @ anchor(j.B, j.atB, j.offsetB) - RA @ oA, RA)
-                if placed is not None:
-                    break
-            if placed is None:
-                placed = todo[0]
-                pose[placed.name] = (num(placed.r0).ravel(), num(placed.R0))
-            todo.remove(placed)
+                if placed(j.A) == placed(j.B):
+                    continue
+                oA = sp.Matrix(list(j.offsetA)) if j.A is None else anchor(j.A, j.atA, j.offsetA)
+                oB = anchor(j.B, j.atB, j.offsetB)
+                if placed(j.A):
+                    r, R = (ZERO3, sp.eye(3)) if j.A is None else pose[j.A.name]
+                    body, Rn = j.B, R * j.R_rest
+                    pose[body.name] = (r + R * oA - Rn * oB, Rn)
+                else:
+                    r, R = pose[j.B.name]
+                    body, Rn = j.A, R * j.R_rest.T
+                    pose[body.name] = (r + R * oB - Rn * oA, Rn)
+                break
+            else:
+                body = todo[0]
+                pose[body.name] = (body.r0, body.R0)
+            todo.remove(body)
+        return pose
+
+    def initial_state(self):
+        """Undeformed system at rest, ``U = [x; 0]``, assembled with the current parameter values.
+
+        The joints only constrain velocities, so an assembly error in the initial state is kept for all time.  Call this again
+        after changing a geometric parameter (length, sweep, flare, offsets).
+        """
         from scipy.spatial.transform import Rotation
 
+        values = dict(self._parameters())
+        num = lambda e: np.array(e.xreplace(values).evalf().tolist(), dtype=float)
+        pose = self.assembled_poses()
         U = np.zeros(2 * self.n)
         for b in self.bodies:
             if not b.clamped:
                 r, R = pose[b.name]
                 s = self.slices[b.name]
-                U[s.start : s.start + 6] = np.concatenate([r, Rotation.from_matrix(R).as_rotvec()])
+                U[s.start : s.start + 6] = np.concatenate([num(r).ravel(), Rotation.from_matrix(num(R)).as_rotvec()])
         return U
 
     # ------------------------------------------------------------------ Python evaluation
@@ -740,11 +750,23 @@ class SymbolicMultibodySystem:
                 code.append(f"\t{v} = [" + "; ".join(pr.doprint(e.xreplace(rep)) for e in m) + "];")
         return "\n".join(code) + "\nend\n"
 
+    def _octave_initial_state(self):
+        poses = self.assembled_poses()
+        free = [b for b in self.bodies if not b.clamped]
+        out = [(f"{v}{i}", e) for i, b in enumerate(free) for v, e in zip("rR", poses[b.name])]
+        src = self._octave("get_U0", out, "U0 = get_U0(p)", "Undeformed system at rest, assembled with the parameters p.\n"
+                           "Call it again after changing a geometric parameter (length, sweep, flare, offsets).")
+        src = src[: src.rindex("end\n")] + f"\tU0 = zeros({2 * self.n},1);\n"
+        for i, b in enumerate(free):
+            k = self.slices[b.name].start
+            src += f"\tU0({k + 1}:{k + 6}) = [r{i}; rotation_vector(R{i})];\n"
+        return src + "end\n" + (MATLAB_ROTVEC if free else "")
+
     def export_matlab(self, base_dir, class_name, base_class=None):
         """Write the MATLAB class ``@class_name``; returns its folder.
 
         ``get_system`` evaluates all matrices at once; ``get_dUdt(p, U, Q_ext)`` returns ``U_dot`` of the constrained system
-        (Udwadia-Kalaba) and the constraint forces, ready for ``ode15s``.  ``get_M, get_f, get_Q, get_A, get_b, get_G, get_KE,
+        (Udwadia-Kalaba) and the constraint forces, ready for ``ode15s``; ``get_U0(p)`` the assembled initial state.  ``get_M, get_f, get_Q, get_A, get_b, get_G, get_KE,
         get_PE`` and the functions in ``funcs`` are exported individually.  Parameters are the properties of the class.
         """
         folder = os.path.join(base_dir, f"@{class_name}")
@@ -760,6 +782,7 @@ class SymbolicMultibodySystem:
             args = "".join(f",{v}" for v in ("W", "Xi") if v in syms)
             files[name] = self._octave(name, [("out", expr)], f"out = {name}(p,U{args})")
         files["get_dUdt"] = MATLAB_UK
+        files["get_U0"] = self._octave_initial_state()
         for name, src in files.items():
             with open(os.path.join(folder, f"{name}.m"), "w") as fh:
                 fh.write(src)
@@ -784,33 +807,72 @@ MATLAB_UK = """function [dU,Fc] = get_dUdt(p,U,Q_ext)
 end
 """
 
+MATLAB_ROTVEC = """
+function v = rotation_vector(R)
+\t% via the largest quaternion component: regular for all angles up to pi
+\tw = [R(3,2)-R(2,3); R(1,3)-R(3,1); R(2,1)-R(1,2)];
+\tK = [1+trace(R), w'; w, R+R'+(1-trace(R))*eye(3)];     % 4*q*q'
+\t[~,i] = max(diag(K));
+\tq = K(:,i)/norm(K(:,i));
+\tif q(1) < 0
+\t\tq = -q;
+\tend
+\ts = norm(q(2:4));
+\tif s < 1e-12
+\t\tv = 2*q(2:4);
+\telse
+\t\tv = 2*atan2(s,q(1))/s*q(2:4);
+\tend
+end
+"""
+
 
 # ====================================================================== folding-wingtip model
-def ffwt_system(n_theta=4, n_psi=2, n_phi=2, n_s=12, sides=("R",), clamped=True, spring=True, offset=False, verbose=False):
-    """Flexible wing(s) with a rigid folding wingtip on a flared hinge.
+def _Rz(angle):
+    c, s = sp.cos(angle), sp.sin(angle)
+    return sp.Matrix([[c, -s, 0], [s, c, 0], [0, 0, 1]])
 
-    World axes: ``y`` towards the right wing tip, ``z`` normal to the wing; the right wing root frame is the world frame and
-    the left wing is its mirror image, with the same parameters.  Wing parameters: ``L_w, rho_w, EIx_w, GJ_w, EIz_w, EI12_w,
-    Irot_w``; tip: ``m_f, X_f, I_f`` (relative to the hinge point, right-hand side); hinge: ``Lambda, k_h, d_h, theta0_h`` and,
-    with ``offset=True``, the hinge position ``X_h`` in the axes of the wing-tip section.  A positive fold angle rotates the
-    tip towards ``+z`` on both sides.  ``clamped=False``: floating root frames welded to the ground by a joint (paper form).
+
+def ffwt_system(n_theta=4, n_psi=2, n_phi=2, n_s=12, sides=("R",), clamped=True, spring=True, offset=False, verbose=False):
+    """Flexible wing(s) with a rigid folding wingtip on a flared hinge, with adjustable wing and wingtip sweep.
+
+    World axes: ``x`` along the freestream direction, ``y`` towards the right wing tip, ``z`` normal to the wing.  The left wing
+    is the mirror image of the right one, with the same parameters.
+
+    Planform angles [rad], all absolute, i.e. measured in the world axes and independent of each other (right wing; rotation
+    about ``+z``): ``Sweep_w`` of the wing axis, ``Sweep_f`` of the wingtip axis at zero fold, ``Lambda`` (flare) of the hinge line
+    from ``x``.  As in the tunnel-model notebook, the flare is therefore relative to the freestream and does not change with
+    sweep; equal sweeps give a straight wing, different ones a planform kink at the hinge.  In axes with ``z`` down and ``x``
+    forward (``g_v = [0, 0, 1]``) positive sweep is aft and forward sweep negative; with ``z`` up it is the reverse.
+
+    Wing parameters: ``L_w`` (along the swept wing axis: ``semispan / cos(Sweep_w)`` for a fixed span), ``rho_w, EIx_w, GJ_w,
+    EIz_w, EI12_w, Irot_w``; tip: ``m_f, X_f, I_f`` in the wingtip's own (swept) axes relative to the hinge point, right-hand
+    side; hinge: ``k_h, d_h, theta0_h`` and, with ``offset=True``, the hinge position ``X_h`` in the axes of the wing-tip section.
+    A positive fold angle rotates the tip towards ``+z`` on both sides.  ``clamped=False``: floating root frames welded to the
+    ground by a joint (paper form); the wing sweep then enters through the initial state only.
+
+    Geometric parameters need no new generation, but a new assembled state: ``initial_state()`` / ``get_U0(p)``.
     """
     bodies, joints = [], []
-    lam = ma.ModelSymbol(value=0.3, string="Lambda", comment="flare angle [rad]")
+    lam = ma.ModelSymbol(value=0.3, string="Lambda", comment="flare angle of the hinge line from the x axis [rad]")
+    Sw = ma.ModelSymbol(value=0.0, string="Sweep_w", comment="wing sweep, rotation about +z [rad] (z down: positive aft)")
+    Sf = ma.ModelSymbol(value=0.0, string="Sweep_f", comment="wingtip sweep at zero fold, absolute, rotation about +z [rad] (z down: positive aft)")
     Xh = ma.ModelVector(value=[0, 0, 0], length=3, string="X_h", comment="hinge point relative to the wing tip section")
     for s in sides:
         right = s == "R"
-        R0 = sp.eye(3) if right else sp.diag(-1, -1, 1)  # rotation by pi about z
-        mirror = (1, 1, 1) if right else (-1, 1, 1)
+        sgn = 1 if right else -1
+        R0 = _Rz(sgn * Sw) * (sp.eye(3) if right else sp.diag(-1, -1, 1))  # left wing: mirrored sweep, turned by pi about z
+        mirror = (sgn, 1, 1)
         wing = SymbolicBeam(f"wing_{s}", n_theta, n_psi, n_phi, n_s=n_s, clamped=clamped, R0=R0, mirror=not right)
         tip = SymbolicRigidBody(f"fwt_{s}", mirror=mirror)
         bodies += [wing, tip]
         if not clamped:
             joints.append(SymbolicJoint(f"root_{s}", "clamp", None, wing, atB="root", R_rest=R0))
         off = tuple(mirror[i] * Xh[i] for i in range(3)) if offset else (0, 0, 0)
-        joints.append(SymbolicJoint(s, "revolute", wing, tip, offsetA=off, flare=lam if right else -lam, spring=spring))
+        # relative to the wing the tip is turned by Sweep_f - Sweep_w, relative to the tip the hinge line by Lambda - Sweep_f
+        joints.append(SymbolicJoint(s, "revolute", wing, tip, offsetA=off, R_rest=_Rz(sgn * (Sf - Sw)), flare=sgn * (lam - Sf), spring=spring))
     system = SymbolicMultibodySystem(bodies, joints, verbose=verbose)
-    system.p.Lambda = lam
+    system.p.Lambda, system.p.Sweep_w, system.p.Sweep_f = lam, Sw, Sf
     if offset:
         system.p.X_h = Xh
     return system

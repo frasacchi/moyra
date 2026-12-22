@@ -84,7 +84,8 @@ Rigid root frame (`x = (r0, quaternion, q)`, `u = (v0, w0, q_dot)`) + the same E
 
 `SymbolicBeam` (clamped/floating, weight included), `SymbolicRigidBody`, `SymbolicJoint` (clamp, flared revolute with offset and spring/damper,
 spherical), `SymbolicMultibodySystem` (`M, f, Q, A, b, G` as explicit functions of `U = [x; v]` and named parameters; `evaluate`,
-`numeric_rhs`, `closed_form`, `symbolic_model`, `export_matlab`), `ffwt_system` (one or two wings with folding tips).  States as in the paper
+`numeric_rhs`, `closed_form`, `symbolic_model`, `export_matlab`), `ffwt_system` (one or two wings with folding tips; `Sweep_w`, `Sweep_f`, `Lambda` =
+absolute wing sweep, wingtip sweep and flare, changeable at run time; re-assemble with `initial_state()` / `get_U0(p)` afterwards).  States as in the paper
 (rotation vector, inertial angular velocity).  Notebook: `Examples/beam_uk_FFWT_symbolic_set.ipynb`; tests: `tests/test_beam_symbolic.py`;
 equations and results: report, section "Closed-form symbolic equations with Udwadia-Kalaba joints".
 

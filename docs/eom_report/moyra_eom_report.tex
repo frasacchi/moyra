@@ -835,12 +835,35 @@ b=-\begin{bmatrix}\ddot p_{B*}-\ddot p_{A*}\\ (\omega_A\times n_i)\cdot(\omega_B
 \end{equation}
 a clamp uses all three components of $\omega_B-\omega_A$.  $\dot Av$ is thus exact, whereas the numeric engine uses finite differences.
 The fold angle is not a state: $\theta=\operatorname{atan2}(n_2\cdot n_1^B,\,n_1\cdot n_1^B)$ with $n_1^B$ fixed in $B$.  A hinge spring and damper
-apply $\mp J_\omega\T h\,[k(\theta-\theta_0)+d\,\dot\theta]$ to $B$ and $A$.  For a mirrored (left) wing the flare angle, the chordwise
+apply $\mp J_\omega\T h\,[k(\theta-\theta_0)+d\,\dot\theta]$ to $B$ and $A$.  For a mirrored (left) wing the planform angles, the chordwise
 centre-of-mass offset, two products of inertia and the coupling stiffness $EI_{12}$ change sign (curvature is an axial vector).
+
+\subsection{Planform: wing sweep, wingtip sweep and flare}
+\label{sec:sweep}
+The folding-wingtip model (\code{ffwt\_system}) has three absolute planform angles about $+z$, measured in the world axes ($x$ along the
+freestream): $\sigma_w$ of the wing axis, $\sigma_f$ of the wingtip axis at zero fold, and the flare $\Lambda$ of the hinge line.  With
+$\sigma=\pm1$ for the right/left wing,
+\begin{equation}
+R_{\rm root}=Q_z(\sigma\sigma_w)\,Q_\pi,\qquad R_{AB}=Q_z\big(\sigma(\sigma_f-\sigma_w)\big),\qquad
+[h,n_1,n_2]=E_AR_{AB}\,Q_z\big(\sigma(\Lambda-\sigma_f)\big),
+\end{equation}
+where $Q_\pi=I$ (right) or $Q_z(\pi)$ (left).  At rest $E_A=R_{\rm root}$, so that the hinge line lies at $\Lambda$ to the freestream for any
+sweep and the wingtip at $\sigma_f$ for any wing sweep.  The folded wingtip of an undeformed wing has the orientation
+$Q_z(\Lambda)\Rot(e_x,\theta)Q_z(\sigma_f-\Lambda)$, which is the chain of the tunnel notebook (Section~\ref{sec:fwt}) with $\sigma_f$ in place of \code{Sweep}
+and $\theta=-q$.  Conventions:
+\begin{itemize}
+\item In axes with $z$ down and $x$ forward positive sweep is aft and forward sweep negative; with $z$ up the signs are reversed, as for the flare.
+The angles are in radians (the notebook's \code{Sweep} is in degrees).
+\item $L$ is measured along the swept wing axis; a fixed semi-span $b$ needs $L=b/\cos\sigma_w$.  Section properties are those of sections normal to the axis.
+\item $X_f$, $I_f$ are given in the wingtip's own swept axes: changing $\sigma_f$ turns the wingtip rigidly about the hinge point.
+\item The joints constrain velocities only (P\,38), so the \emph{initial state} carries the geometry: after a change of $\sigma_w$, $\sigma_f$, $\Lambda$, $L$ or an
+offset it has to be assembled again (\code{initial\_state()}, exported as \code{get\_U0(p)}).  A state from another geometry keeps its
+hinge misaligned for all time; this also applies to continuation in a geometric parameter.
+\end{itemize}
 
 \subsection{Generated code}
 Expressions are kept as a sequence of named intermediates and can be expanded to a \code{SymbolicModel} for small beams.  With
-$4+2+2$ shape functions and $N=12$ the model (28 states, 5 joint rows) has 2654 intermediates and is generated in about 2\,s; one evaluation of all matrices takes
+$4+2+2$ shape functions and $N=12$ the model (28 states, 5 joint rows) has 2698 intermediates and is generated in about 2\,s; one evaluation of all matrices takes
 0.5\,ms in Python and one \code{get\_dUdt} call about 1\,ms in MATLAB.  The MATLAB class contains \code{get\_system}, \code{get\_dUdt} (state derivative for
 \code{ode15s}, optional external generalised force), the single matrices, energies, fold angle, tip kinematics and the generalised force of a wrench on the wingtip.
 \code{Examples/beam\_uk\_FFWT\_symbolic\_set.ipynb} shows the workflow.
@@ -859,6 +882,8 @@ soft-wing FFWT, 8 beam coordinates, vs MBDyn, 2\,s & $\theta$ \textbf{0.214$^\ci
 floating wing welded to the ground vs clamped wing; left vs right wing & same accelerations; mirror images to $10^{-8}$\\
 static tip deflection of the wing under its own weight vs $\rho gL^4/8EI$ & $4\times10^{-5}$\\
 static fold angle of the FFWT with / without the weight of the inner wing & $18.87^\circ$ / $20.47^\circ$; wing tip $-0.228$ / $-0.116$\,m\\
+FFWT with $\sigma_w=-20^\circ$, $\sigma_f=14^\circ$, $\Lambda=-29^\circ$ vs the numeric engine set up in wing axes with rotated hinge line and tip mass matrix, 0.4\,s & $q(t)$, $\theta(t)$ within $10^{-6}$; hinge gap below $10^{-8}$\,m\\
+folded wingtip orientation and hinge line vs the notebook's frame chain, both wings, two wing sweeps & $10^{-13}$\\
 generated MATLAB class vs Python, all functions; \code{ode15s} over 1\,s vs Python & $<10^{-10}$ relative; 8 digits\\
 \bottomrule
 \end{tabularx}

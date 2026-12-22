@@ -7,6 +7,7 @@
 \usepackage{booktabs,array,tabularx,longtable}
 \usepackage[margin=2.3cm]{geometry}
 \usepackage{xcolor}
+\usepackage{graphicx}
 \usepackage{enumitem}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning,calc,fit}
@@ -72,6 +73,7 @@ the fold-axis inertia is $a\T J_h a$; the gravity potential is $-m_f\,\mathbf g\
 \item \textbf{MOYRA already has half of an MBD kernel}: a holonomic constraint hook $C(q,t)=0$ with the acceleration-level augmented system, and Euler-parameter reference frames.
 What is missing is a joint library with multipliers and reactions, stabilisation, a floating-frame modal body, exact node rotations, and an interface for FENIAX-class nonlinear modal bodies (Section~\ref{sec:target}).
 \item \textbf{The exact beam is available in closed form.} Section~\ref{sec:symbolic} gives the symbolic equations of the paper's beam, including the weight of the inner wing, with the joints resolved by Udwadia--Kalaba, and their verification.
+\item \textbf{Stability of the folding-wingtip wing can be continued.} Section~\ref{sec:aero} adds the paper's unsteady lifting line and a continuation case with COCO, which reproduces the two flutter mechanisms seen in the tunnel.
 \end{enumerate}
 
 % =====================================================================
@@ -780,9 +782,9 @@ The section angles are $a(\xi)=B(\xi)q$, $\xi=s/L$.  With $N$ Gauss--Legendre po
 polynomials $\ell_j$ of these points, the position integral is evaluated with one set of stations for all sections:
 \begin{equation}
 \bar p(\xi_i)=L\sum_jW_{ij}\,\bar e_y(a_j),\quad W_{ij}=\int_0^{\xi_i}\!\!\ell_j\,\dd\xi,\qquad
-\bar p(1)=L\sum_jw_j\bar e_y(a_j),\qquad \sum_iw_iW_{ij}=w_j(1-\xi_j).
+\bar p(1)=L\sum_jw_j\bar e_y(a_j).
 \end{equation}
-The tip value is the paper's rule (P\,20); the last identity is exact and gives the centre of mass without a double sum.
+The tip value is the paper's rule (P\,20).
 Overbars denote body-frame components, $P_i=\partial\bar p(\xi_i)/\partial q$, $\bar\omega=R\T\omega$.  $\hat K(a)$ is the map of the
 curvature, $\kappa=\hat K a'$; it also gives the angular velocity in section axes,
 \begin{equation}
@@ -803,8 +805,21 @@ M_{\omega\omega}&=R\Big[-m\sum_iw_i\sk{\bar p_i}^2+L\sum_jw_j\bar E_j\mathbb I\b
 f_\omega&=R\Big[m\sum_iw_i\,\bar p_i\times a_{*i}+L\sum_jw_j\bar E_jh_j\Big],\\
 M_{rr}&=mI,\quad M_{r\omega}=-m\sk{R\bar p_c},\quad M_{rq}=mR\,P_c,\quad f_r=mR\,a_{*c},
 \end{align}
-with $\bar p_c=L\sum_jw_j(1-\xi_j)\bar e_y(a_j)$, $P_c=\partial\bar p_c/\partial q$ and $S$ the section stiffness.  No derivative of $M$
+with $\bar p_c=\sum_iw_i\bar p_i$, $P_c=\partial\bar p_c/\partial q$ and $S$ the section stiffness.  No derivative of $M$
 is needed, which keeps the expressions short.
+
+\paragraph{Offset, spanwise variation and lumped masses.}
+All properties may vary along the span: $\rho$, $\mathbb I$ and $S$ are sampled at the Gauss points (a scalar parameter times a vector of
+factors, so that the scalar can still be continued).  If the centre of mass of a section lies at $d$ from the beam axis (section axes), only the
+position, its Jacobian and its relative acceleration change,
+\begin{equation}
+\bar p_i\to\bar p_i+\bar E_id_i,\qquad P_i\to P_i-\bar E_i\sk{d_i}(\hat KB)_i,\qquad
+L\sum_jW_{ij}\ddot{\bar e}_{y*}\to\cdots+\bar E_i\big[\dot{\hat K}\dot a\times d+\hat K\dot a\times(\hat K\dot a\times d)\big]_i ,
+\label{eq:offset}
+\end{equation}
+with $m\,w_i\to\rho_iLw_i$; every other formula of this section holds as it stands, $\mathbb I$ being the inertia about the centre of mass.  A
+concentrated mass at $\xi_k$ is one more term of the sums, with $W_{kj}=\int_0^{\xi_k}\ell_j\,\dd\xi$.  Distributions should be smooth in $\xi$;
+steps are better represented by lumped masses.
 
 \subsection{Weight of the inner wing}
 \label{sec:gravity}
@@ -900,8 +915,128 @@ $\pm2\times10^{-3}$.  \code{analysis.constrained\_jacobian} linearises in the $2
 \item \textbf{\code{lambdify} patch.} Expressions given as strings or dictionaries were evaluated to something else; they now bypass the patch.
 \end{itemize}
 
-Not implemented: the paper's unsteady lifting-line aerodynamics, structural damping (P\,24--25), initial curvature and kinks (P\,12, 22), a
-centre of mass away from the beam axis, and spanwise-varying section properties.
+Not implemented: initial curvature and kinks (P\,12, 22).
+
+% =====================================================================
+\section{Aeroelastic model, stability and continuation}
+\label{sec:aero}
+
+\subsection{Minimal states}
+\label{sec:minimal}
+Joints that constrain velocities only leave the assembly of the bodies in the state.  The Jacobian then has structural zero eigenvalues (5 per
+hinge, 6 per clamp), and equilibria and cycles are not isolated.  The paper adds the holonomic constraints with multipliers to the continuation
+problem (P\,59).  Here the redundant states are removed instead: with $z$ = (beam coordinates, hinge angles) the pose and twist of a jointed body follow
+from those of its parent,
+\begin{equation}
+R_B=[h,n_1,n_2]_A\Rot(e_x,\theta)Q_z(\Lambda)\T,\quad \omega_B=\omega_A+\dot\theta h,\quad r_B=p_A-R_Bd_B,\quad
+\dot r_B=\dot p_A-\omega_B\times R_Bd_B,
+\end{equation}
+so that $v=v(z,\dot z)$ satisfies $Av=0$ identically.  $M,f,Q,A,b$ are the same expressions, $\dot v$ is still the Udwadia--Kalaba acceleration, and
+\begin{equation}
+\ddot z=S\dot v+s_0:\qquad \ddot q=\dot v_q,\quad \ddot\theta=h\cdot(\dot\omega_B-\dot\omega_A)
+\end{equation}
+($\dot h\cdot(\omega_B-\omega_A)=0$ because $\omega_B-\omega_A\parallel h$).  No state has to be assembled any more, so geometric parameters (sweep, flare, length)
+can be continued like all others.  Trajectories agree with the constrained system to $10^{-9}$.
+
+\subsection{Unsteady lifting line}
+\code{moyra/multibody/aero.py} implements section V of the paper.  Strip $j$ has the chord $c=2b$ along the flow in the undeformed planform, the width
+$\Delta s$ and the frame $e_x$ (chord), $e_z$ (normal), $e_y=e_z\times e_x$ carried by the deformed section.  With the flow relative to the $\tfrac34$ chord
+$V=U u-\dot p_{3/4}$, $v_x=V\cdot e_x$, $v_z=V\cdot e_z$ and $\beta^2=1-|V|^2/a_\infty^2$,
+\begin{align}
+\alpha&=\arctan\frac{v_z}{v_x}+\frac{w}{v_x},& \dot x_i&=\alpha-\beta^2\frac{v_x}{b}n_ix_i,\qquad
+\alpha_{\rm eff}=\Phi_0\alpha+\beta^2\frac{v_x}{b}\sum_im_in_ix_i,\\
+\dot\Gamma&=\tfrac12c_{n\alpha}v_x^2\Big(\alpha_{\rm eff}-\frac{\Gamma}{c_{n\alpha}v_xb}\Big),&
+c_n&=c_{n\alpha}\alpha_{\rm eff}+\pi\frac{b\,\omega\cdot e_y}{v_x},\qquad c_m=-\frac\pi2\frac{b\,\omega\cdot e_y}{v_x},\\
+w&=AD\Gamma,& A_{jk}&=e_{z,j}\cdot\big[\mathbf h(\bar p_j-p_k)-\mathbf h(\bar p_j-\mathcal Sp_k)\big],\quad
+\mathbf h(r)=\frac{1}{4\pi}\frac{u\times r}{|r|(|r|-u\cdot r)}.
+\end{align}
+The force $\tfrac12\rho|V|^2c\,\Delta s\,c_ne_z$ acts at the quarter chord.  The strips next to the hinge end on the flared hinge line: their mean widths change by
+$\pm(\tfrac12-x_{ea})c\tan\Lambda$, and the filament between them starts on the hinge line, which belongs to both bodies.  $\mathcal S$ mirrors the wake
+at the wall; a model with both half wings has no images.  Strip kinematics and load projections $J_v\T e_z$, $J_\omega\T e_y$ are closed-form
+expressions; $A$ and the state equations are array code.
+Limits, as in the paper: linear lift curve (no stall), no leading-edge suction or drag, no apparent-mass accelerations.  The fold-dependent
+planform factors (P\,60) are not included; one constant factor per strip is available.
+
+\emph{Remark on the paper.}  With (P\,49--50) the factor $\beta_M^2$ cancels at equilibrium, so $\sigma_j=c_{n\alpha}b_j$; the term $(A_1+A_2)/\beta_M$ in (P\,58) does not
+follow from them.  The difference is below $1\,\%$ at the tunnel speeds.
+
+\subsection{Structural damping}
+P\,24: $C=\Phi_q^{-\mathsf T}\diag(2\zeta_i\omega_i)\Phi_q^{-1}$ on the beam coordinates, with mass-normalised modes about the wind-off equilibrium and one mode per
+coordinate (the hinge mode is left out).  It is zero unless \code{set\_modal\_damping} is called.  Stability statements need it: the in-plane modes have
+hardly any aerodynamic damping in this model.
+
+\subsection{Derivatives for continuation}
+Hopf curves are computed from equations that contain $J^2$.  In the raw states $\|J\|\approx10^6$ and finite differences left residuals that Newton could not
+reduce.  The export therefore contains exact Jacobians: the expression tape is differentiated in forward mode with respect to the structural states, and the
+dynamics, linear in the aerodynamic states, are differentiated directly.  \code{scaling} gives states $Y$, $X=TY$, based on the wind-off modes, which
+reduce $\|J\|$ by a factor of about 60.
+
+\subsection{Verification}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}L{6.4cm} X@{}}
+\toprule
+check (\code{tests/test\_aeroelastic.py}) & result\\
+\midrule
+kinetic energy of a tapered beam with offset, distributed and lumped masses vs finite differences of section positions & $10^{-9}$ relative, clamped and floating, mirrored\\
+its equations vs Lagrange's equations of the generated $M$, $U$; free flight & $10^{-10}$; energy conserved to $10^{-8}$\\
+lift slope of a rectangular wing (aspect ratio 8) vs Glauert's series & $+2.4$, $+1.3$, $+0.7\,\%$ for 10, 20, 40 strips (first order)\\
+lag states vs Theodorsen's function, $k\le1$ & $<1.5\,\%$\\
+two half wings vs one with its image; power of the strip loads & $10^{-9}$; $10^{-8}$\\
+Goland wing, strip theory: wind-off frequencies & 7.66, 15.23, 38.9\,Hz (published 7.66, 15.24, 38.80)\\
+Goland wing: flutter vs an independent assumed-modes model with the same sectional aerodynamics & \textbf{139.7\,m/s, 72.0\,rad/s} vs 139.6, 72.0; published 137.2, 70.7 (with apparent mass the independent model gives 137.3)\\
+generated MATLAB class vs Python: $F$, $\partial F/\partial X$ & $10^{-14}$, $10^{-14}$ relative\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Case: wind-tunnel wing with flared folding wingtip}
+\code{Examples/coco\_ffwt} contains the model of section VII of the paper (Table~2) and its continuation with COCO~(release 28 January 2025).
+Known from the table: planform, spar, beam axis, hinge, total, ballast and wingtip masses.  \emph{Assumed}: the $1.0$\,kg that is neither spar nor ballast is
+distributed like the chord with its centre of mass at $42\,\%$ chord, the ballast sits 20\,mm ahead of the beam axis, the wingtip has the inertia of a plate.
+The orientation in the tunnel is not stated.  With gravity normal to the wing the in-plane mode would drop to 10--13\,Hz through the static sag; with gravity
+\emph{along the span} (wing hanging) the wind-off frequencies agree without any tuning:
+\begin{center}\small
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+wind-off frequency [Hz] & FFWT & OOP1 & OOP2 & IP1 & TOR1 & OOP3\\
+\midrule
+paper, Table 3 & 1.14 & 2.23 & 11.11 & 17.67 & 28.88 & 30.94\\
+model, hanging & 1.12 & 2.18 & 11.43 & 17.08 & 27.02 & 32.83\\
+model, horizontal & 1.25 & 1.63 & 8.81 & 10.32 & 22.94 & 29.58\\
+\bottomrule
+\end{tabular}
+\end{center}
+The model has $5+3+3$ shape functions, 15 strips and 69 states, and $0.45\,\%$ structural damping (P, Table~3).  Figure~\ref{fig:coco} shows the results.
+\begin{itemize}
+\item \textbf{Two flutter mechanisms}, as in the paper.  At $5^\circ$ root angle of attack the equilibrium is unstable for $20.12$--$25.10$\,m/s (2.3--2.5\,Hz,
+wingtip and first bending) and for $32.70$--$38.22$\,m/s (11.6--10.9\,Hz, in-plane and second bending).  Below $3.2^\circ$ there is no flutter up to 45\,m/s.
+The Hopf points of COCO agree with an independent bisection in Python in all printed digits.
+\item \textbf{Low-frequency cycle.}  It is stable, connects the two Hopf points (supercritical at both ends) and reaches fold angles of $3$ to $23^\circ$.
+\item \textbf{11\,Hz cycle.}  The branch from 32.70\,m/s is subcritical with a fold at $32.17$\,m/s.  Beyond the fold the cycle is stable at first, but loses
+stability between 32.2 and 32.7\,m/s; at 42\,m/s the critical Floquet multipliers are a complex pair, i.e.\ a torus instability.
+Time integration at 42\,m/s gives a quasi-periodic motion with
+components at \textbf{11.00 and 3.00\,Hz}; the paper reports 10.82 and 3.06\,Hz in the tunnel at 40\,m/s.
+\item \textbf{Bistability.}  Above 38.22\,m/s the equilibrium is stable again, but the large motion persists; the unstable cycle born at 38.22\,m/s separates the two.
+\item \textbf{Sweep} (wing and wingtip together, $5^\circ$, fixed flare and beam length): the low-frequency window disappears for more than $10.5^\circ$ aft sweep, and
+starts at $14.2$\,m/s for $20^\circ$ forward sweep.  The 11\,Hz window does not exist for less than $4.1^\circ$ aft sweep up to 45\,m/s.
+\end{itemize}
+Checks of the cycles: time integration from a state with $5\,\%$ changed amplitude returns to the computed cycles at 21.61 and 32.20\,m/s (fold range within
+$0.05^\circ$, period within $0.02\,\%$).  Floquet multipliers are computed from the exact Jacobian.
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{coco_ffwt.png}
+\caption{Continuation of the tunnel model (\code{coco\_ffwt.m}).  In these axes negative sweep is aft.  Dotted: unstable.}
+\label{fig:coco}
+\end{figure}
+
+\paragraph{How far the results can be trusted.}
+\begin{itemize}
+\item \emph{Shape functions.}  $5+3+3$ is converged (within 0.2\,m/s of $6+4+4$ at $5^\circ$).  With two chordwise functions the 11\,Hz window does not close.
+\item \emph{Strips.}  With 24 instead of 15 strips the low-frequency window at $5^\circ$ widens to $19.4$--$27.4$\,m/s, the other becomes $32.8$--$37.7$\,m/s.  The growth
+rates in the first window are small, so its limits are sensitive to everything, including the assumed masses and the damping.
+\item \emph{Stall.}  Angles of attack reach $11^\circ$ on the 11\,Hz cycle and more in the quasi-periodic motion.  Its amplitudes (fold angle $-26$ to $53^\circ$) are therefore only
+indicative.
+\end{itemize}
 
 \appendix
 \section{Identities used}

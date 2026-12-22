@@ -89,8 +89,22 @@ absolute wing sweep, wingtip sweep and flare, changeable at run time; re-assembl
 (rotation vector, inertial angular velocity).  Notebook: `Examples/beam_uk_FFWT_symbolic_set.ipynb`; tests: `tests/test_beam_symbolic.py`;
 equations and results: report, section "Closed-form symbolic equations with Udwadia-Kalaba joints".
 
-Not done: the paper's unsteady lifting-line aerodynamics (P2.4), structural damping (paper eqs. 24-25), centre of mass off the beam axis,
-spanwise-varying section properties, mean-axis/free-free mode-shape reduction of the floating beam.
+Beam options: `cg=True` (section centre of mass off the beam axis), `distributed=True` (properties at the Gauss points, `set_distribution`),
+`masses={name: xi}` (lumped masses).  `minimal=True`: independent states (beam coordinates, fold angle), needed for stability and continuation.
+
+### Aeroelastic model and continuation (P2.4)   **done** (`moyra/multibody/aero.py`, `Examples/coco_ffwt/`)
+
+Unsteady lifting line of the paper (Wagner lag states, circulation states, wake on the deformed geometry, wall image or two half wings), modal structural
+damping, `equilibrium`, `stability`, `hopf`, MATLAB export with exact Jacobians (`get_dXdt`, `get_dFdX`, `get_dFdP`, `get_strip_loads`).
+Example: tunnel model of the paper, continued with COCO:
+
+    python Examples/coco_ffwt/tunnel_ffwt.py          # export (about 1 min); --frequencies: comparison with the paper's Table 3
+    coco_ffwt                                         % MATLAB, in Examples/coco_ffwt; steps 'ep','hopf','sweep','lco','plot','check'
+
+Tests: `tests/test_aeroelastic.py`; equations, checks and results: report, section "Aeroelastic model, stability and continuation".
+
+Not done: stall, drag and leading-edge suction, apparent-mass accelerations, fold-dependent planform factors (paper eq. 60), initial curvature and kinks,
+mean-axis/free-free mode-shape reduction of the floating beam.
 
 ## Hygiene (review defects)   **done**
 | item | where | status |

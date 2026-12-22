@@ -95,3 +95,37 @@ def test_pendulum_rigid_element_energy_and_mass():
     sm = ele.to_symbolic_model()
     # m L^2 qdd + m g L sin(q) = 0
     assert sym.simplify(sm.f[0] - p.m * p.g * p.L * sym.sin(p.q[0])) == 0
+
+
+def test_modal_element_weight_equals_lumped_masses(p):
+    """``S_g`` of nodal masses: the potential equals ``-sum m g . (displacement of each centre of mass)``."""
+    rng = np.random.default_rng(0)
+    m, phi_t, phi_r, off = rng.uniform(1, 2, 5), rng.normal(size=(5, 3, 2)), rng.normal(size=(5, 3, 2)), rng.normal(size=(5, 3))
+    S_g = ModalElement.mass_weighted_modes(m, phi_t, phi_r, off)
+    g = np.array([0.5, -1.0, 9.81])
+    q = p.q
+    el = ModalElement(q, ma.frames.HomogenousFrame(), [q[2], q[0]], [1, 1], [0, 0], S_g=S_g, grav_vec=list(g))
+    val = np.array([0.3, 0.7, -0.4])
+    a = val[[2, 0]]
+    ref = -sum(m[n] * g @ (phi_t[n] @ a + np.cross(phi_r[n] @ a, off[n])) for n in range(5))
+    assert np.isclose(float(el.pe.subs(dict(zip(q, val)))), ref)
+    assert np.allclose(np.array(el.to_symbolic_model().f.tolist(), dtype=float)[[2, 0], 0], -S_g.T @ g)
+    assert ModalElement(q, ma.frames.HomogenousFrame(), [q[0]], [1], [0]).grav_pe == 0
+    with pytest.raises(ValueError):
+        ModalElement(q, ma.frames.HomogenousFrame(), [q[0]], [1], [0], S_g=S_g, grav_vec=list(g))
+
+
+@pytest.mark.parametrize("expr, value", [("x + 1", 1.5), ({sym.Symbol("x"): sym.Symbol("x") ** 2}, None), ([sym.Symbol("x"), "x"], None)])
+def test_lambdify_patch_keeps_unusual_expression_types(expr, value):
+    """Regression: strings and dicts were passed to ``cse`` and evaluated to something else."""
+    from sympy.utilities.lambdify import _EvaluatorPrinter
+
+    x = sym.Symbol("x")
+    patched = _EvaluatorPrinter.doprint
+    got = sym.lambdify(x, expr)(0.5)
+    try:
+        _EvaluatorPrinter.doprint = _EvaluatorPrinter._orig_doprint
+        assert got == sym.lambdify(x, expr)(0.5)
+    finally:
+        _EvaluatorPrinter.doprint = patched
+    assert value is None or got == value

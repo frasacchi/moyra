@@ -37,11 +37,13 @@ def nb_spring():
 def values(ns, seed=3, deformation=True, state=True):
     """Numeric values for every symbol of the model."""
     p = ns["p"]
-    rng = np.random.default_rng(seed)
+    rng, rng2 = np.random.default_rng(seed), np.random.default_rng(seed + 100)
     sub = {}
     for obj in (p.S_R, p.R_R, p.S_L, p.R_L):
         for s in obj:
             sub[s] = float(rng.normal() * 0.05) if deformation else 0.0
+    for s in p.S_g:
+        sub[s] = float(rng2.normal())
     for s in (*p.M, *p.K):
         sub[s] = float(rng.uniform(0.5, 2.0))
     sub.update(zip(p.X_h, (0.3, 1.1, 0.0)))
@@ -196,3 +198,16 @@ def test_d11_products_of_inertia_are_mirrored(nb):
     assert M0[2, 2] == pytest.approx(M0[3, 3], rel=1e-12)
     assert M1[2, 2] == pytest.approx(M1[3, 3], rel=1e-12)
     assert abs(M1[2, 2] - M0[2, 2]) > 1e-6
+
+
+def test_d10_inner_wing_weight(nb):
+    """The inner-wing weight adds ``-S_g[:, k] . g_v g`` to the equation of mode ``k`` only, and vanishes with ``S_g = 0``."""
+    p, sm = nb["p"], nb["sm"]
+    sub = values(nb)
+    off = {**sub, **{s: 0.0 for s in p.S_g}}
+    S_g = np.array([[sub[p.S_g[i, k]] for k in range(2)] for i in range(3)])
+    df = ev(sm.f, sub)[:, 0] - ev(sm.f, off)[:, 0]
+    assert np.allclose(df, [*(-9.81 * S_g[2]), 0.0, 0.0], atol=1e-10)
+    q = np.array([sub[s] for s in p.q[:2]])
+    dU = ev(sym.Matrix([sm.U]), sub)[0, 0] - ev(sym.Matrix([sm.U]), off)[0, 0]
+    assert np.isclose(dU, -9.81 * S_g[2] @ q)

@@ -11,6 +11,7 @@ listed in ``docs/eom_report/moyra_eom_report.tex`` Appendix B (D1 is fixed in th
     D7  ``R_z(Sweep).R_z(Lambda-Sweep)`` == ``R_z(Lambda)``, mixed degrees/radians        -> simplified, documented
     D8  hinge spring/damper commented out and the RHS spring pointed at the LHS coordinate -> ``HINGE_SPRING_DAMPER`` switch
     D9  ``g_v = [0, 0, -1]`` but the model is z-down (MATLAB uses ``[0, 0, 1]``)          -> ``[0, 0, 1]``
+    D10 no weight of the inner wing                                                       -> ``S_g`` (default 0)
     D11 products of inertia of the FWT                                                    -> optional ``I_fp`` (default 0)
 
     python build_fixed_2wings_notebook.py [--src ORIGINAL.ipynb] [--dst OUT.ipynb]
@@ -41,9 +42,15 @@ wings from Nastran modes + a rigid folding wing tip on a flared hinge), with the
 | D7 | `R_z(Sweep).R_z(Lambda-Sweep)` is `R_z(Lambda)`; `Sweep` is in degrees, `Lambda` in radians | simplified and documented |
 | D8 | hinge spring/damper commented out; the right-hand spring was attached to the *left* fold coordinate | `HINGE_SPRING_DAMPER` switch, correct coordinates |
 | D9 | `g_v = [0,0,-1]` although the model is z-down (MATLAB uses `[0,0,1]`) | `[0,0,1]` |
+| D10 | the inner wing had no weight | generalised weight `S_g.T * g_v * g` in `get_f`, potential in `get_PE`; **`S_g` defaults to 0 and must be filled from the FE model** (below) |
 | D11 | FWT inertia diagonal only | optional products of inertia `I_fp` (default 0 = unchanged) |
 
-Not changed (needs data that the notebook does not have): inner-wing gravity and modal damping (D10).
+`S_g` (3 x Modes) is the mass-weighted displacement of every mode of the inner wing, without the FWT:
+`S_g(:,k) = sum_n m_n*(phi_t(n,:,k) + cross(phi_r(n,:,k), offset_n))` over the lumped masses, in the axes and mode normalisation of
+`S_R`, or `T'*Mgg*Phi` with the three rigid-body translations `T`. In Python: `ModalElement.mass_weighted_modes(masses, phi_t, phi_r, offsets)`.
+Set `S_g = 0` again if the modes were computed about, and the model is meant to describe motion from, the 1 g shape.
+
+Not included: modal damping.
 Set `MOYRA_EXPORT_DIR` to export somewhere else than the MATLAB source folder."""
 
 C_IMPORTS = """import os
@@ -76,6 +83,7 @@ p.M = ma.ModelVector(value =[0]*(InnerModes),length=InnerModes,string='M', real=
 p.K = ma.ModelVector(value =[0]*(InnerModes),length=InnerModes,string='K', real=True)       # Generalised Stiffness Matrix of Inner Wing
 p.S_R = ma.ModelMatrix(size=(3,Modes),string = 'S_R', real=True)
 p.R_R = ma.ModelMatrix(size=(3,Modes),string = 'R_R', real=True)
+p.S_g = ma.ModelMatrix(size=(3,Modes),string = 'S_g', real=True)                            # mass-weighted mode shapes of the inner wing (weight)
 p.S_L = ma.ModelMatrix(size=(3,Modes),string = 'S_L', real=True)
 p.R_L = ma.ModelMatrix(size=(3,Modes),string = 'R_L', real=True)
 
@@ -141,16 +149,17 @@ M_fwt_RHS = ma.elements.MassMatrix(p.m_f,p.I_f[0],p.I_f[1],p.I_f[2],p.I_fp[0],p.
 M_fwt_LHS = ma.elements.MassMatrix(p.m_f,p.I_f[0],p.I_f[1],p.I_f[2],-p.I_fp[0],p.I_fp[1],-p.I_fp[2])
 
 ## Inner Wing Modal Element
+gv = sym.Matrix(p.g_v.tolist())*p.g
+S_g = sym.Matrix(p.S_g.tolist())
 inner_elements = []
-wing_ele_RHS = ma.elements.ModalElement(p.q, body_frame, qbody_RHS, M_RHS, K_RHS, name='wing RHS',simplify = False)
-wing_ele_LHS = ma.elements.ModalElement(p.q, body_frame, qbody_LHS, M_LHS, K_LHS, name='wing LHS',simplify = False)
+wing_ele_RHS = ma.elements.ModalElement(p.q, body_frame, qbody_RHS, M_RHS, K_RHS, name='wing RHS',simplify = False, S_g=S_g[:,0::2], grav_vec=gv)
+wing_ele_LHS = ma.elements.ModalElement(p.q, body_frame, qbody_LHS, M_LHS, K_LHS, name='wing LHS',simplify = False, S_g=S_g[:,1::2], grav_vec=gv)
 
 inner_elements.append(wing_ele_RHS)
 inner_elements.append(wing_ele_LHS)
 
 ## FWT mass element
 fwt_elements = []
-gv = sym.Matrix(p.g_v.tolist())*p.g
 
 #Check value of com_pos
 fwt_elements.append(ma.elements.RigidElement(p.q, fwt_frame_RHS, M_fwt_RHS, grav_vec=gv, com_pos=X_f, name='fwt RHS',simplify = False,alt_method=True))

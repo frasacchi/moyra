@@ -23,9 +23,16 @@ last two lines are numerical operations, as in the paper.
 Spatial integrals.  With ``N`` Gauss-Legendre points ``xi_j`` (weights ``w_j``) on ``[0, 1]`` and the integration matrix
 ``W_ij = int_0^xi_i l_j`` of their Lagrange polynomials, the position integral (paper eqs. 19-20) and the weight are::
 
-    p(xi_i) = L sum_j W_ij e_y(xi_j),     p(L) = L sum_j w_j e_y(xi_j),     sum_i w_i W_ij = w_j (1 - xi_j)
+    p(xi_i) = L sum_j W_ij e_y(xi_j),     p(L) = L sum_j w_j e_y(xi_j)
 
-so that the section angles are needed at ``N`` stations only.
+so that the section angles are needed at ``N`` stations only.  Mass, inertia and stiffness may vary along the span: they are
+sampled at the same stations.
+
+Minimal states.  With velocity-level joints the state ``x`` of a floating body is redundant and the Jacobian of the system has
+structural zero eigenvalues.  ``SymbolicMultibodySystem(..., minimal=True)`` generates the same matrices as functions of the
+independent states ``U = [z; z_dot]``, ``z`` = beam coordinates and hinge angles: position, orientation and velocities of the jointed
+bodies are substituted by their kinematics, ``v = v(z, z_dot)``, the acceleration ``v_dot`` is still the Udwadia-Kalaba one, and
+``z_ddot = S v_dot + s0`` picks the independent components.  Use this form for equilibria, stability and continuation.
 
 Expressions are recorded as a straight-line program (:class:`Tape`: named intermediates), because the fully expanded entries
 are very long; :meth:`SymbolicMultibodySystem.closed_form` substitutes the intermediates back when they are wanted.
@@ -114,13 +121,13 @@ def rotation_from_vector(tape, phi):
 # ====================================================================== parameters
 def _symbol(p, name, value, comment=None):
     if not hasattr(p, name):
-        setattr(p, name, ma.ModelSymbol(value=value, string=name, comment=comment))
+        setattr(p, name, ma.ModelSymbol(value=float(value), string=name, comment=comment))
     return getattr(p, name)
 
 
 def _vector(p, name, value, comment=None):
     if not hasattr(p, name):
-        setattr(p, name, ma.ModelVector(value=list(value), length=len(value), string=name, comment=comment))
+        setattr(p, name, ma.ModelVector(value=[float(a) for a in value], length=len(value), string=name, comment=comment))
     return sp.Matrix(getattr(p, name).tolist())
 
 
@@ -142,25 +149,34 @@ class SymbolicBody:
     def n(self):
         return (0 if self.clamped else 6) + self.nq
 
-    def _frame(self, tape, x, v):
-        """Body-frame pose, twist and kinematic matrix from the states."""
+    def _frame(self, tape, rigid):
+        """Body-frame pose, twist and kinematic matrix.  ``rigid``: ``(x, v)`` rows of the rigid states, or a dict ``r, R, vr, w``
+        that prescribes them (minimal states)."""
+        self.G = None
         if self.clamped:
             self.r, self.R = tape.let(self.r0), tape.let(self.R0)
             self.vr, self.w = ZERO3, ZERO3
             self.G = sp.eye(self.nq)
+        elif isinstance(rigid, dict):
+            self.r, self.R, self.vr, self.w = (rigid[k] for k in ("r", "R", "vr", "w"))
         else:
-            self.r, phi = x[:3, :], x[3:6, :]
-            self.vr, self.w = v[:3, :], v[3:6, :]
-            self.R, Tinv = rotation_from_vector(tape, phi)
+            x, v = rigid
+            self.r, self.vr, self.w = x[:3, :], v[:3, :], v[3:6, :]
+            self.R, Tinv = rotation_from_vector(tape, x[3:6, :])
             self.G = sp.diag(sp.eye(3), Tinv, sp.eye(self.nq))
         self.wb = tape.let(self.R.T * self.w)  # body-frame components
+
+    def velocity(self):
+        """The full velocity vector ``v_i`` of the body."""
+        return self.qd if self.clamped else sp.Matrix.vstack(self.vr, self.w, self.qd)
 
     def _pad(self, Jr, Jw, Jq):
         """Jacobian ``(3, n)`` from its rigid (inertial) and elastic blocks."""
         return Jq if self.clamped else sp.Matrix.hstack(Jr, Jw, Jq)
 
     def anchor(self, tape, at="tip", offset=(0, 0, 0)):
-        """Anchor kinematics (paper eqs. 37, 42), inertial components.
+        """Anchor kinematics (paper eqs. 37, 42), inertial components.  ``at``: ``"root"``, ``"tip"`` or the span fraction
+        ``0 < at <= 1`` of a beam section.
 
         Returns a dict: position ``p``, triad ``E``, velocity ``v = Jv v_i``, angular velocity ``w = Jw v_i`` and the
         accelerations ``dv, dw`` for ``v_i_dot = 0`` (i.e. ``Jv_dot v_i``, ``Jw_dot v_i``).
@@ -201,10 +217,10 @@ class SymbolicRigidBody(SymbolicBody):
         super().__init__(name, R0, r0)
         self.params, self.mirror = params, sp.diag(*mirror)
 
-    def build(self, tape, p, x, v, g):
+    def build(self, tape, p, rigid, q, qd, g):
         k, let = self.params, tape.let
         self._anchors, self.qd = {}, sp.zeros(0, 1)
-        self._frame(tape, x, v)
+        self._frame(tape, rigid)
         m = _symbol(p, f"m_{k}", 1.0, "mass")
         c = self.mirror * _vector(p, f"X_{k}", [0, 0, 0], "centre of mass, body axes")
         I = _vector(p, f"I_{k}", [1, 1, 1, 0, 0, 0], "Ixx Iyy Izz Ixy Ixz Iyz about the centre of mass")
@@ -226,16 +242,20 @@ class SymbolicRigidBody(SymbolicBody):
         return ZERO3, sp.eye(3), sp.zeros(3, 0), sp.zeros(3, 0), ZERO3, ZERO3
 
 
-def integration_matrix(N):
-    """Gauss-Legendre points and weights on [0, 1] and ``W_ij = int_0^xi_i l_j`` (``l_j``: Lagrange polynomials)."""
-    z, wz = np.polynomial.legendre.leggauss(N)
-    xi, w = 0.5 * (z + 1), 0.5 * wz
-    W = np.zeros((N, N))
-    for i in range(N):
-        for zk, wk in zip(xi * xi[i], w * xi[i]):  # exact: l_j has degree N - 1
-            for j in range(N):
-                W[i, j] += wk * np.prod([(zk - xi[m]) / (xi[j] - xi[m]) for m in range(N) if m != j])
-    return xi, w, W
+def gauss_points(N):
+    """Gauss-Legendre points and weights on [0, 1]."""
+    z, w = np.polynomial.legendre.leggauss(N)
+    return 0.5 * (z + 1), 0.5 * w
+
+
+def integration_row(s, N):
+    """``W_j = int_0^s l_j``, ``l_j``: Lagrange polynomials of the ``N`` Gauss points (exact, ``l_j`` has degree ``N - 1``)."""
+    xi, w = gauss_points(N)
+    row = np.zeros(N)
+    for zk, wk in zip(xi * s, w * s):
+        for j in range(N):
+            row[j] += wk * np.prod([(zk - xi[m]) / (xi[j] - xi[m]) for m in range(N) if m != j])
+    return row
 
 
 # Section tensors of :mod:`moyra.beam.section` in symbols for the cosines/sines of the angles, the angle rates and the slopes
@@ -261,17 +281,28 @@ SECTION = _section_templates()
 class SymbolicBeam(SymbolicBody):
     """Geometrically exact Euler-angle Chebyshev beam (inextensible, unshearable), root-clamped or free-free.
 
-    Parameters ``L, rho, EIx, GJ, EIz, EI12, I_rot`` with the suffix ``_<params>`` (mass per length ``rho``; section axes
-    ``x`` chord, ``y`` beam, ``z`` normal).  ``n_theta, n_psi, n_phi``: shape functions of each angle; ``n_s``: Gauss points.
-    The weight of the beam is always included (parameters ``g``, ``g_v`` of the system).  ``mirror``: the beam is the mirror
-    image (chord axis reversed) of the one described by the parameters; curvature is an axial vector, so ``EI12`` changes sign.
+    Parameters ``L, rho, EIx, GJ, EIz, EI12, Irot`` with the suffix ``_<params>`` (mass per length ``rho``, rotary inertia per
+    length ``Irot`` about the section's centre of mass; section axes ``x`` chord, ``y`` beam, ``z`` normal).  ``n_theta, n_psi, n_phi``:
+    shape functions of each angle; ``n_s``: Gauss points.  The weight of the beam is always included (parameters ``g``, ``g_v``).
+
+    distributed : properties vary along the span.  Every property is its scalar parameter times a vector ``dist_<property>_<params>``
+        of factors at the Gauss points ``xi`` (exported as ``xi_<params>``); see ``SymbolicMultibodySystem.set_distribution``.  The
+        properties should be smooth in ``xi``; use ``masses`` for concentrated ones.
+    cg : the centre of mass of the sections is off the beam (elastic) axis by ``Xcg_<params>`` = (chordwise, 0, normal).
+    masses : ``{name: xi}`` lumped masses fixed to the section at the span fraction ``xi``: parameters ``m_<name>``, ``X_<name>``
+        (offset from the beam axis, section axes) and ``I_<name>`` (Ixx, Iyy, Izz about its own centre of mass).
+    mirror : the beam is the mirror image (chord axis reversed) of the one described by the parameters; curvature is an axial vector,
+        so ``EI12`` changes sign, as do the chordwise offsets.
     """
 
-    def __init__(self, name, n_theta=4, n_psi=0, n_phi=0, n_s=12, params="w", clamped=True, R0=None, r0=(0, 0, 0), mirror=False):
+    def __init__(self, name, n_theta=4, n_psi=0, n_phi=0, n_s=12, params="w", clamped=True, R0=None, r0=(0, 0, 0), mirror=False,
+                 distributed=False, cg=False, masses=None):
         super().__init__(name, R0, r0)
         self.nfam, self.nq = (n_theta, n_psi, n_phi), n_theta + n_psi + n_phi
         self.n_s, self.params, self.clamped, self.mirror = n_s, params, clamped, mirror
+        self.distributed, self.cg, self.masses = distributed, cg, dict(masses or {})
         self.fam = [k for k, n in enumerate(self.nfam) for _ in range(n)]  # angle family of every coordinate
+        self.xi, self._w = gauss_points(n_s)
 
     # ------------------------------------------------------------------ section quantities at one station
     def _station(self, tape, q, qd, xi):
@@ -292,128 +323,149 @@ class SymbolicBeam(SymbolicBody):
         sec["rate"], sec["slope"], sec["B"], sec["dB"] = sp.Matrix(rate), sp.Matrix(slope), B, dB
         return sec
 
+    def _integral(self, tape, key, row):
+        """``L sum_j row_j sec_j[key]``"""
+        r, c = self._sec[0][key].shape
+        F = lambda a: sp.Float(float(a), 17)
+        return sp.Matrix(r, c, lambda i, j: tape.let(self.L * tape.let(sp.Add(*[F(a) * s[key][i, j] for a, s in zip(row, self._sec)]))))
+
+    def _section_properties(self, p):
+        """Mass, inertia, offset and stiffness at every Gauss point."""
+        k, N = self.params, self.n_s
+        mir = sp.diag(-1, 1, 1) if self.mirror else sp.eye(3)
+        ones = [1.0] * N
+        if self.distributed:
+            _vector(p, f"xi_{k}", self.xi, "Gauss points (span fraction) of the dist_ vectors")
+        dist = lambda name: _vector(p, f"dist_{name}_{k}", ones, f"spanwise factor of {name}_{k}") if self.distributed else sp.Matrix(N, 1, lambda *_: 1)
+        prop = lambda name, value, comment: _symbol(p, f"{name}_{k}", value, comment) * dist(name)
+        rho = prop("rho", 1.0, "mass per unit length")
+        EIx = prop("EIx", 1.0, "bending stiffness about the chord (out of plane)")
+        GJ = prop("GJ", 1.0, "torsional stiffness")
+        EIz = prop("EIz", 1.0, "chordwise bending stiffness")
+        EI12 = prop("EI12", 0.0, "bending coupling stiffness") * (-1 if self.mirror else 1)
+        Irot = _vector(p, f"Irot_{k}", [1e-3, 1e-3, 1e-3], "rotary inertia per unit length about the centre of mass (chord, beam, normal)")
+        dI = dist("Irot")
+        d = [ZERO3] * N
+        if self.cg:
+            X = _vector(p, f"Xcg_{k}", [0, 0, 0], "centre of mass of the sections relative to the beam axis (chord, 0, normal)")
+            dx = dist("Xcg")
+            d = [mir * sp.Matrix([X[0], 0, X[2]]) * dx[i] for i in range(N)]
+        stiff = [sp.Matrix([[EIx[i], 0, EI12[i]], [0, GJ[i], 0], [EI12[i], 0, EIz[i]]]) for i in range(N)]
+        lumped = []
+        for name, xi in self.masses.items():
+            m = _symbol(p, f"m_{name}", 0.0, f"lumped mass at xi = {xi:g}")
+            X = mir * _vector(p, f"X_{name}", [0, 0, 0], "its offset from the beam axis, section axes")
+            I = _vector(p, f"I_{name}", [0, 0, 0], "Ixx Iyy Izz about its own centre of mass")
+            lumped.append((float(xi), m, X, sp.diag(*I)))
+        return rho, [sp.diag(*Irot) * dI[i] for i in range(N)], d, stiff, lumped
+
     # ------------------------------------------------------------------ equations of motion
-    def build(self, tape, p, x, v, g):
-        k, let, nq, N = self.params, tape.let, self.nq, self.n_s
-        self._anchors = {}
-        self._frame(tape, x, v)
-        o = 0 if self.clamped else 6
-        q, self.qd = x[o:, :], v[o:, :]
-        L = self.L = _symbol(p, f"L_{k}", 1.0, "beam length")
-        rho = _symbol(p, f"rho_{k}", 1.0, "mass per unit length")
-        EIx = _symbol(p, f"EIx_{k}", 1.0, "bending stiffness about the chord (out of plane)")
-        GJ = _symbol(p, f"GJ_{k}", 1.0, "torsional stiffness")
-        EIz = _symbol(p, f"EIz_{k}", 1.0, "chordwise bending stiffness")
-        EI12 = _symbol(p, f"EI12_{k}", 0.0, "bending coupling stiffness") * (-1 if self.mirror else 1)
-        Irot = sp.diag(*_vector(p, f"Irot_{k}", [1e-3, 1e-3, 1e-3], "rotary inertia per unit length (chord, beam, normal)"))
-        stiff = sp.Matrix([[EIx, 0, EI12], [0, GJ, 0], [EI12, 0, EIz]])
-        m, qd, wb, R = let(rho * L), self.qd, self.wb, self.R
-        xi, w, W = integration_matrix(N)
-        self.xi = xi
+    def build(self, tape, p, rigid, q, qd, g):
+        let, nq, N = tape.let, self.nq, self.n_s
+        self._anchors, self._stations, self._q, self.qd = {}, {}, q, qd
+        self._frame(tape, rigid)
+        L = self.L = _symbol(p, f"L_{self.params}", 1.0, "beam length")
+        rho, Irot, offset, stiff, lumped = self._section_properties(p)
+        wb, R = self.wb, self.R
         F = lambda c: sp.Float(float(c), 17)
-        sec = [self._station(tape, q, qd, s) for s in xi]
-        self._sec, self._w = sec, w
-
-        def integral(key, coef):
-            """``L sum_j coef_j sec_j[key]``"""
-            r, c = sec[0][key].shape
-            return sp.Matrix(r, c, lambda i, j: let(L * let(sp.Add(*[F(coef[s]) * sec[s][key][i, j] for s in range(N)]))))
-
-        zero = sp.zeros
-        Mqq, fq = zero(nq), zero(nq, 1)  # accumulated as lists of terms to keep the sums flat
-        tqq = [[[] for _ in range(nq)] for _ in range(nq)]
+        self._sec = [self._station(tape, q, qd, s) for s in self.xi]
+        # mass elements: (section, integration row, mass, offset, inertia about the centre of mass in section axes)
+        elements = [(self._sec[i], integration_row(self.xi[i], N), let(L * F(self._w[i]) * rho[i]), let(offset[i]), let(L * F(self._w[i]) * Irot[i]))
+                    for i in range(N)]
+        elements += [(self._at(tape, xi), integration_row(xi, N), m, let(X), let(I)) for xi, m, X, I in lumped]
+        tqq = [[[] for _ in range(nq)] for _ in range(nq)]  # sums kept as lists of terms
         tq = [[] for _ in range(nq)]
-        J, Hq, fw, Ttr, Uel = zero(3), zero(3, nq), zero(3, 1), [], []
-        # --- translation: rho L sum_i w_i ( ... )_i
-        for i in range(N):
-            P = integral("DB", W[i])
-            acc = integral("acc", W[i])
-            mi = let(m * F(w[i]))
-            vrel = let(P * qd)
+        J, Hq, fw, kinetic, strain = sp.zeros(3), sp.zeros(3, nq), ZERO3, [], []
+        mass, mc, mP, ma_, mv = sp.S.Zero, ZERO3, sp.zeros(3, nq), ZERO3, ZERO3  # sums over the elements: m, m c, m P, m a, m v
+        for s, row, mi, d, Ii in elements:
+            wrel = let(s["Kh"] * s["rate"])  # angular velocity relative to the body frame, section axes
+            arel = let(s["Khd"] * s["rate"])
+            # --- centre of mass: position c, P = dc/dq, relative acceleration without q_ddot (body-frame components)
+            P, acc = self._integral(tape, "DB", row), self._integral(tape, "acc", row)
+            c = self._integral(tape, "ey", row)
+            if d != ZERO3:
+                E = s["E"]
+                P = let(P - E * let(Wedge(d) * s["KB"]))
+                acc = let(acc + E * let(arel.cross(d) + wrel.cross(let(wrel.cross(d)))))
+                c = let(c + E * d)
+            vel = let(P * qd)
             if not self.clamped:
-                pi = integral("ey", W[i])
-                wxp = let(wb.cross(pi))
-                acc = let(acc + wb.cross(wxp) + 2 * wb.cross(vrel))
-                J += mi * ((pi.T * pi)[0] * sp.eye(3) - pi * pi.T)
-                Hq += mi * Wedge(pi) * P
-                fw += mi * pi.cross(acc)
-                vrel = let(vrel + wxp)
+                wxc = let(wb.cross(c))
+                acc = let(acc + wb.cross(wxc) + 2 * wb.cross(vel))
+                vel = let(vel + wxc)
+                J += mi * ((c.T * c)[0] * sp.eye(3) - c * c.T)
+                Hq += mi * Wedge(c) * P
+                fw += mi * c.cross(acc)
+                ma_, mv = ma_ + mi * acc, mv + mi * vel
             miP = let(mi * P)
-            for a in range(nq):
-                tq[a].append((miP[:, a].T * acc)[0])
-                for b in range(a, nq):
-                    tqq[a][b].append((miP[:, a].T * P[:, b])[0])
-            Ttr.append(mi * (vrel.T * vrel)[0] / 2)
-        # --- section rotation (local axes) and elasticity: L sum_j w_j ( ... )_j
-        for j in range(N):
-            s, wj = sec[j], let(L * F(w[j]))
-            wrel = let(s["Kh"] * s["rate"])  # angular velocity relative to the body frame
-            alpha, wloc = let(s["Khd"] * s["rate"]), wrel
+            mass, mc, mP = mass + mi, mc + mi * c, mP + miP
+            kinetic.append(mi * (vel.T * vel)[0] / 2)
+            # --- rotation of the section (section axes)
+            alpha, wloc = arel, wrel
             if not self.clamped:
                 w0 = let(s["E"].T * wb)
                 wloc = let(w0 + wrel)
                 alpha = let(alpha + w0.cross(wloc))
-            Iw = let(Irot * wloc)
-            h = let(Irot * alpha + wloc.cross(Iw))
-            IKB = let(wj * Irot * s["KB"])
-            wh = let(wj * h)
+            Iw = let(Ii * wloc)
+            h = let(Ii * alpha + wloc.cross(Iw))
+            IKB = let(Ii * s["KB"])
+            kinetic.append((wloc.T * Iw)[0] / 2)
+            if not self.clamped:
+                J += s["E"] * let(Ii * s["E"].T)
+                Hq += s["E"] * IKB
+                fw += s["E"] * h
+            for a in range(nq):
+                tq[a] += [(miP[:, a].T * acc)[0], (s["KB"][:, a].T * h)[0]]
+                for b in range(a, nq):
+                    tqq[a][b] += [(miP[:, a].T * P[:, b])[0], (s["KB"][:, a].T * IKB[:, b])[0]]
+        # --- elasticity: L sum_j w_j ( dkappa/dq^T S kappa )_j
+        for j, s in enumerate(self._sec):
             kap = let(s["Kh"] * s["slope"] / L)
-            mom = let(wj * stiff * kap)
-            Uel.append((kap.T * mom)[0] / 2)
-            Ttr.append(wj * (wloc.T * Iw)[0] / 2)
+            mom = let(L * F(self._w[j]) * stiff[j] * kap)
+            strain.append((kap.T * mom)[0] / 2)
             for a in range(nq):
                 fam = self.fam[a]
                 dkap = let((s["dkap"][:, fam] * F(s["B"][a]) + s["Kh"][:, fam] * F(s["dB"][a])) / L)
-                tq[a].append((s["KB"][:, a].T * wh)[0] + (dkap.T * mom)[0])
-                for b in range(a, nq):
-                    tqq[a][b].append((s["KB"][:, a].T * IKB[:, b])[0])
-            if not self.clamped:
-                J += wj * s["E"] * let(Irot * s["E"].T)
-                Hq += s["E"] * IKB
-                fw += s["E"] * wh
+                tq[a].append((dkap.T * mom)[0])
+        fq = sp.Matrix(nq, 1, lambda a, _: sp.Add(*tq[a]))
+        Mqq = sp.zeros(nq)
         for a in range(nq):
-            fq[a] = sp.Add(*tq[a])
             for b in range(a, nq):
                 Mqq[a, b] = Mqq[b, a] = let(sp.Add(*tqq[a][b]))
-        # --- weight: sum_i w_i W_ij = w_j (1 - xi_j)
-        cm = w * (1 - xi)
-        gb = let(R.T * g)
-        Pc, pc = integral("DB", cm), integral("ey", cm)
-        Qq = m * Pc.T * gb
-        self.pc = pc  # centre of mass, body axes
-        self.U = sp.Add(*Uel) - m * (g.T * (self.r + R * pc))[0]
+        # --- weight
+        mass, mc, mP = let(mass), let(mc), let(mP)
+        Qq = mP.T * let(R.T * g)
+        self.U = sp.Add(*strain) - (g.T * (mass * self.r + R * mc))[0]
         if self.clamped:
-            self.T = sp.Add(*Ttr)
+            self.T = sp.Add(*kinetic)
             return Mqq, fq, Qq
-        rc = let(R * pc)
-        vc = let(self.w.cross(rc) + R * let(Pc * qd))  # centre-of-mass velocity relative to the root
-        self.T = sp.Add(*Ttr) + m * ((self.vr.T * self.vr)[0] / 2 + (self.vr.T * vc)[0])
-        Mrq, Mwq = let(m * R * Pc), let(R * let(Hq))
+        rc = let(R * mc)
+        self.T = sp.Add(*kinetic) + mass * (self.vr.T * self.vr)[0] / 2 + (self.vr.T * R * let(mv))[0]
+        Mrq, Mwq = let(R * mP), let(R * let(Hq))
         Mww = let(R * let(let(J) * R.T))
-        S0 = let(m * Wedge(rc))
-        M = sp.Matrix(sp.BlockMatrix([[m * sp.eye(3), -S0, Mrq], [S0, Mww, Mwq], [Mrq.T, Mwq.T, Mqq]]))
-        accc = integral("acc", cm)
-        ac = let(wb.cross(let(wb.cross(pc))) + 2 * wb.cross(let(Pc * qd)) + accc)
-        f = sp.Matrix.vstack(m * R * ac, R * let(fw), fq)
-        Q = sp.Matrix.vstack(m * g, m * rc.cross(g), Qq)
+        M = sp.Matrix(sp.BlockMatrix([[mass * sp.eye(3), -Wedge(rc), Mrq], [Wedge(rc), Mww, Mwq], [Mrq.T, Mwq.T, Mqq]]))
+        f = sp.Matrix.vstack(R * let(ma_), R * let(fw), fq)
+        Q = sp.Matrix.vstack(mass * g, rc.cross(g), Qq)
         return M, f, Q
 
-    def _integral_tip(self, tape, key):
-        r, c = self._sec[0][key].shape
-        return sp.Matrix(r, c, lambda i, j: tape.let(self.L * tape.let(
-            sp.Add(*[sp.Float(float(wj), 17) * s[key][i, j] for wj, s in zip(self._w, self._sec)]))))
+    def _at(self, tape, xi):
+        """Section quantities at the span fraction ``xi``."""
+        if xi not in self._stations:
+            self._stations[xi] = self._station(tape, self._q, self.qd, xi)
+        return self._stations[xi]
 
     def _local_anchor(self, tape, at):
         nq = self.nq
         if at == "root":
             return ZERO3, sp.eye(3), sp.zeros(3, nq), sp.zeros(3, nq), ZERO3, ZERO3
-        o = 0 if self.clamped else 6
-        s = self._station(tape, self._x[o:, :], self.qd, 1.0)
+        xi = 1.0 if at == "tip" else float(at)
+        s, row = self._at(tape, xi), integration_row(xi, self.n_s)
         E = s["E"]
         Wq = tape.let(E * s["KB"])
         # d/dt (E Kh a_dot) with q_ddot = 0: the local angular acceleration rotated back (w x w vanishes)
         dw = tape.let(E * tape.let(s["Khd"] * s["rate"]))
-        return self._integral_tip(tape, "ey"), E, self._integral_tip(tape, "DB"), Wq, self._integral_tip(tape, "acc"), dw
+        integral = lambda key: self._integral(tape, key, row)
+        return integral("ey"), E, integral("DB"), Wq, integral("acc"), dw
 
 
 # ====================================================================== joints
@@ -428,7 +480,7 @@ class SymbolicJoint:
     spring : adds the moment ``-k_h (theta - theta0_h) - d_h theta_dot`` about the hinge line (parameters shared by all
         joints with the same ``params`` suffix).
 
-    The hinge angle is not a state: it is ``atan2`` of the relative orientation, in ``(-pi, pi]``.
+    The hinge angle is ``atan2`` of the relative orientation, in ``(-pi, pi]``, or a state of the system with minimal states.
     """
 
     NROWS = dict(spherical=3, revolute=5, clamp=6)
@@ -441,11 +493,35 @@ class SymbolicJoint:
         self.atA, self.atB, self.offsetA, self.offsetB = atA, atB, offsetA, offsetB
         self.R_rest = sp.eye(3) if R_rest is None else sp.Matrix(R_rest)
         self.flare, self.spring, self.params = flare, spring, params
+        self._angle = None  # (theta, theta_dot) as states
 
     def _anchor(self, tape, body, at, offset):
         if body is None:
             return dict(p=sp.Matrix(list(offset)), E=sp.eye(3), v=ZERO3, w=ZERO3, dv=ZERO3, dw=ZERO3, Jv=None, Jw=None)
         return body.anchor(tape, at, offset)
+
+    def _hinge(self, tape, p, a):
+        """Hinge triad ``[h, n1, n2]`` carried by ``A`` (paper eq. 40) and its constant part in ``B``."""
+        if self.flare is None:
+            self.flare = _symbol(p, "Lambda", 0.3, "flare angle [rad]")
+        cl, sl = sp.cos(self.flare), sp.sin(self.flare)
+        Rz = tape.let(sp.Matrix([[cl, -sl, 0], [sl, cl, 0], [0, 0, 1]]))
+        return tape.let(a["E"] * tape.let(self.R_rest * Rz)), Rz
+
+    def place(self, tape, p, angle):
+        """Pose and twist of body ``B`` (attached at its frame) from those of ``A`` and the hinge angle ``(theta, theta_dot)``."""
+        let = tape.let
+        a = self._anchor(tape, self.A, self.atA, self.offsetA)
+        if self.kind == "clamp":
+            R, w = let(a["E"] * self.R_rest), a["w"]
+        else:
+            self._angle = angle
+            HA, Rz = self._hinge(tape, p, a)
+            c, s = let(sp.cos(angle[0])), let(sp.sin(angle[0]))
+            R = let(let(HA * sp.Matrix([[1, 0, 0], [0, c, -s], [0, s, c]])) * Rz.T)
+            w = let(a["w"] + angle[1] * HA[:, 0])
+        d = let(R * sp.Matrix(list(self.offsetB)))
+        return dict(r=let(a["p"] - d), R=R, vr=let(a["v"] - w.cross(d)), w=w)
 
     def build(self, tape, p, alpha):
         """Constraint blocks ``(A_A, A_B)``, right-hand side ``b`` and hinge moments ``(Q_A, Q_B)``."""
@@ -466,20 +542,21 @@ class SymbolicJoint:
             rows_B.append(c["Jw"])
             b.append(-dwrel - alpha * wrel)
         elif self.kind == "revolute":
-            if self.flare is None:
-                self.flare = _symbol(p, "Lambda", 0.3, "flare angle [rad]")
-            cl, sl = sp.cos(self.flare), sp.sin(self.flare)
-            Rz = sp.Matrix([[cl, -sl, 0], [sl, cl, 0], [0, 0, 1]])
-            HA = let(a["E"] * let(self.R_rest * Rz))  # hinge triad [h, n1, n2] carried by A
-            HB = let(c["E"] * let(Rz))
+            HA, Rz = self._hinge(tape, p, a)
             n = HA[:, 1:].T
             dn = sp.Matrix.vstack(*[let(a["w"].cross(HA[:, i])).T for i in (1, 2)])
             rows_A.append(mul(-n, a["Jw"]))
             rows_B.append(mul(n, c["Jw"]))
             b.append(-dn * wrel - n * dwrel - alpha * n * wrel)
             h = HA[:, 0]
-            self.theta = let(sp.atan2((HA[:, 2].T * HB[:, 1])[0], (HA[:, 1].T * HB[:, 1])[0]))
-            self.theta_dot = let((h.T * wrel)[0])
+            if self._angle is not None:
+                self.theta, self.theta_dot = self._angle
+            else:
+                n1B = let(c["E"] * Rz[:, 1])
+                self.theta = let(sp.atan2((HA[:, 2].T * n1B)[0], (HA[:, 1].T * n1B)[0]))
+                self.theta_dot = let((h.T * wrel)[0])
+            # theta_ddot = h . (d w_B/dt - d w_A/dt), as h_dot is normal to the relative angular velocity
+            self.accel = (mul(-h.T, a["Jw"]), mul(h.T, c["Jw"]), (h.T * dwrel)[0])
             if self.spring:
                 k = _symbol(p, f"k_{self.params}", 0.0, "hinge stiffness")
                 d = _symbol(p, f"d_{self.params}", 0.0, "hinge damping")
@@ -500,30 +577,52 @@ class SymbolicMultibodySystem:
     (magnitude and direction of gravity) and ``alpha`` (constraint velocity feedback).  ``set_values`` assigns numbers.
     """
 
-    def __init__(self, bodies, joints=(), verbose=False):
-        self.bodies, self.joints = list(bodies), list(joints)
+    def __init__(self, bodies, joints=(), verbose=False, minimal=False):
+        self.bodies, self.joints, self.minimal = list(bodies), list(joints), minimal
         if len({b.name for b in self.bodies}) < len(self.bodies) or len({j.name for j in self.joints}) < len(self.joints):
             raise ValueError("bodies and joints need distinct names")
         self.offsets = np.concatenate([[0], np.cumsum([b.n for b in self.bodies])]).astype(int)
-        self.n = n = int(self.offsets[-1])
-        p = self.p = ma.DynamicModelParameters(n)
+        self.slices = {b.name: slice(int(self.offsets[i]), int(self.offsets[i + 1])) for i, b in enumerate(self.bodies)}
+        self.nv = n = int(self.offsets[-1])  # length of the velocity vector v
+        order, links = self._tree() if minimal else (self.bodies, {})
+        # self.n: number of coordinates; U = [coordinates; their velocities]
+        if minimal:
+            self.coordinates, k = {}, 0
+            for body in order:
+                if body.name in links and links[body.name].kind == "revolute":
+                    self.coordinates[links[body.name].name] = slice(k, k + 1)
+                    k += 1
+                if body.nq:
+                    self.coordinates[body.name] = slice(k, k + body.nq)
+                    k += body.nq
+            self.n = k
+        else:
+            self.coordinates, self.n = self.slices, n
+        p = self.p = ma.DynamicModelParameters(self.n)
         p.g = ma.ModelSymbol(value=9.81, string="g", comment="gravity")
         p.g_v = ma.ModelVector(value=[0, 0, -1], length=3, string="g_v", comment="gravity direction")
         p.alpha = ma.ModelSymbol(value=0.0, string="alpha", comment="constraint velocity feedback [1/s]")
         tape = self.tape = Tape()
         g = tape.let(p.g * sp.Matrix(p.g_v.tolist()))
         x, v = sp.Matrix(list(p.q)), sp.Matrix(list(p.qd))
-        self.slices = {b.name: slice(int(self.offsets[i]), int(self.offsets[i + 1])) for i, b in enumerate(self.bodies)}
         self.M, self.f, self.Q = sp.zeros(n), sp.zeros(n, 1), sp.zeros(n, 1)
-        self.G = sp.zeros(n)
         self.T = self.U = sp.S.Zero
-        for body in self.bodies:
+        for body in order:
             if verbose:
                 print(f"Generating equations of body {body.name} ({body.n} states)")
             s = self.slices[body.name]
-            body._x = x[s, :]
-            self.M[s, s], self.f[s, :], self.Q[s, :] = body.build(tape, p, x[s, :], v[s, :], g)
-            self.G[s, s] = body.G
+            if minimal:
+                k = self.coordinates.get(body.name, slice(0, 0))
+                q, qd, rigid = x[k, :], v[k, :], None
+                if body.name in links:
+                    joint = links[body.name]
+                    i = self.coordinates[joint.name].start if joint.kind == "revolute" else None
+                    rigid = joint.place(tape, p, None if i is None else (x[i], v[i]))
+            else:
+                o = 0 if body.clamped else 6
+                xb, vb = x[s, :], v[s, :]
+                q, qd, rigid = xb[o:, :], vb[o:, :], (xb[:6, :], vb[:6, :])
+            self.M[s, s], self.f[s, :], self.Q[s, :] = body.build(tape, p, rigid, q, qd, g)
             self.T += body.T
             self.U += body.U
         self.nc = sum(j.NROWS[j.kind] for j in self.joints)
@@ -544,11 +643,51 @@ class SymbolicMultibodySystem:
                     self.Q[s, :] = self.Q[s, :] + Qj
             self.U += joint.U
             row += b.shape[0]
-        for name in ("M", "f", "Q", "A", "b", "G"):
+        names = ["M", "f", "Q", "A", "b"]
+        if minimal:
+            self.xdot = v
+            self.v = sp.Matrix.vstack(*[b.velocity() for b in self.bodies])  # velocities of all bodies
+            self.S, self.s0 = sp.zeros(self.n, n), sp.zeros(self.n, 1)  # z_ddot = S v_dot + s0
+            for body in order:
+                if body.nq:
+                    k, s = self.coordinates[body.name], self.slices[body.name]
+                    self.S[k, slice(s.stop - body.nq, s.stop)] = sp.eye(body.nq)
+                if body.name in links and links[body.name].kind == "revolute":
+                    joint = links[body.name]
+                    i = self.coordinates[joint.name].start
+                    rA, rB, self.s0[i] = joint.accel
+                    self.S[i, self.slices[body.name]] = rB
+                    if rA is not None:
+                        self.S[i, self.slices[joint.A.name]] = rA
+            names += ["S", "s0", "v"]
+        else:
+            self.G = sp.zeros(n)
+            for body in self.bodies:
+                self.G[self.slices[body.name], self.slices[body.name]] = body.G
+            self.xdot, self.v = self.G * v, v
+            names += ["G", "xdot"]
+        for name in names:
             setattr(self, name, tape.let(getattr(self, name)))
-        self.xdot = tape.let(self.G * v)
         self._functions()
-        self._numeric = None
+        self._numeric = {}
+
+    def _tree(self):
+        """Bodies from the ground outwards and the joint ``{body: joint}`` that places each floating one."""
+        order, links, todo = [b for b in self.bodies if b.clamped], {}, [b for b in self.bodies if not b.clamped]
+        while todo:
+            for j in self.joints:
+                if j.B in todo and (j.A is None or j.A in order):
+                    break
+            else:
+                raise ValueError(f"minimal states need every floating body as body B of a joint to a supported body: {[b.name for b in todo]}")
+            if j.kind == "spherical" or (isinstance(j.B, SymbolicBeam) and j.atB != "root"):
+                raise NotImplementedError("minimal states: clamp and revolute joints at the frame of body B only")
+            links[j.B.name] = j
+            order.append(j.B)
+            todo.remove(j.B)
+        if len(links) < len(self.joints):
+            raise ValueError("minimal states: closed loops are not supported")
+        return order, links
 
     # ------------------------------------------------------------------ output functions
     def _functions(self):
@@ -573,7 +712,7 @@ class SymbolicMultibodySystem:
             F[f"get_{k}_V_b"] = tape.let(R.T * body.vr) + body.wb.cross(Xm)
             F[f"get_{k}_V_global"] = body.vr + body.w.cross(R * Xm)
             force = R * Wm[:3, :]
-            Q = sp.zeros(self.n, 1)
+            Q = sp.zeros(self.nv, 1)
             Q[s, :] = sp.Matrix.vstack(force, (R * Xm).cross(force) + R * Wm[3:, :])
             F[f"get_{k}_Q"] = Q  # generalised force of the wrench W (body axes) applied at the point Xi
         for joint in self.joints:
@@ -589,7 +728,7 @@ class SymbolicMultibodySystem:
         return self.tape.expand(getattr(self, expr) if isinstance(expr, str) else expr)
 
     def symbolic_model(self):
-        """:class:`moyra.SymbolicModel` with the expanded ``M``, ``f``, ``Q``, ``T``, ``U`` (practical for few shape functions)."""
+        """:class:`moyra.SymbolicModel` (one clamped beam) with the expanded ``M``, ``f``, ``Q``, ``T``, ``U`` (practical for few shape functions)."""
         e = self.closed_form
         return ma.SymbolicModel(self.p.q, e("M"), e("f"), e(self.T), e(self.U), ma.forces.ExternalForce(e("Q")))
 
@@ -599,6 +738,26 @@ class SymbolicMultibodySystem:
         for k, val in values.items():
             obj = getattr(self.p, k)
             obj.value = [float(a) for a in np.ravel(val)] if isinstance(obj, ma.ModelVector) else float(val)
+
+    def set_distribution(self, beam, **functions):
+        """Spanwise-varying properties of a ``distributed`` beam (given by name), e.g. ``rho=lambda xi: 2 - xi``.
+
+        Each value is a function of the span fraction ``xi`` or an array at the Gauss points; it is stored as the root-most value
+        in the scalar parameter and the ratios to it in ``dist_...``, so the scalar scales the whole distribution.  ``Irot`` and
+        ``Xcg`` take one function per component; their components must share one spanwise shape.
+        """
+        beam = next(b for b in self.bodies if b.name == beam)
+        if not beam.distributed:
+            raise ValueError(f"beam {beam.name} was generated with distributed=False")
+        for name, fun in functions.items():
+            val = lambda f: np.array([float(f(x)) for x in beam.xi]) if callable(f) else np.broadcast_to(np.asarray(f, dtype=float), beam.xi.shape)
+            rows = np.array([val(f) for f in fun]) if name in ("Irot", "Xcg") else val(fun)[None]
+            ref = rows[np.argmax(np.abs(rows[:, 0]))]
+            factor = ref / ref[0] if ref[0] != 0 else np.ones(beam.n_s)
+            scale = rows[:, 0]
+            if not np.allclose(rows, scale[:, None] * factor, rtol=1e-10, atol=1e-14 * (1 + np.abs(rows).max())):
+                raise ValueError(f"the components of {name} need proportional spanwise distributions with nonzero root value")
+            self.set_values(**{f"{name}_{beam.params}": scale if len(scale) > 1 else scale[0], f"dist_{name}_{beam.params}": factor})
 
     def _parameters(self):
         """``(symbol, python expression)`` of every scalar parameter, in the order of :meth:`parameter_vector`."""
@@ -658,10 +817,12 @@ class SymbolicMultibodySystem:
         """
         from scipy.spatial.transform import Rotation
 
+        U = np.zeros(2 * self.n)
+        if self.minimal:  # assembled by construction
+            return U
         values = dict(self._parameters())
         num = lambda e: np.array(e.xreplace(values).evalf().tolist(), dtype=float)
         pose = self.assembled_poses()
-        U = np.zeros(2 * self.n)
         for b in self.bodies:
             if not b.clamped:
                 r, R = pose[b.name]
@@ -670,8 +831,11 @@ class SymbolicMultibodySystem:
         return U
 
     # ------------------------------------------------------------------ Python evaluation
-    def compile(self, outputs):
-        """Python function ``fun(U, P) -> list of arrays`` for a dict/list of expressions (``P``: :meth:`parameter_vector`)."""
+    def compile(self, outputs, vectorised=False):
+        """Python function ``fun(U, P) -> list of arrays`` for a list of expressions (``P``: :meth:`parameter_vector`).
+
+        ``vectorised``: ``U`` is ``(2 n, K)``, entries of ``P`` are scalars or arrays of length ``K``; results get a leading axis ``K``.
+        """
         exprs = [sp.Matrix(e) if isinstance(e, sp.MatrixBase) else sp.Matrix([e]) for e in outputs]
         rep = {**{self.p.q[i]: sp.Symbol(f"U[{i}]") for i in range(self.n)},
                **{self.p.qd[i]: sp.Symbol(f"U[{self.n + i}]") for i in range(self.n)},
@@ -683,27 +847,51 @@ class SymbolicMultibodySystem:
         for k, m in enumerate(exprs):
             lines.append(f"    o{k} = [{', '.join(pr.doprint(x.xreplace(rep)) for x in m)}]")
         lines.append(f"    return ({' '.join(f'o{k},' for k in range(len(exprs)))})")
-        ns = {k: getattr(math, k) for k in ("sin", "cos", "sqrt", "atan2")}
+        lib = dict(sin=np.sin, cos=np.cos, sqrt=np.sqrt, atan2=np.arctan2, tan=np.tan) if vectorised else vars(math)
+        ns = {k: lib[k] for k in ("sin", "cos", "tan", "sqrt", "atan2") if k in lib}
         exec("\n".join(lines), ns)
         shapes = [m.shape for m in exprs]
-        return lambda U, P: [np.array(o, dtype=float).reshape(s) for o, s in zip(ns["fun"]([float(a) for a in U], P), shapes)]
+        if not vectorised:
+            return lambda U, P: [np.array(o, dtype=float).reshape(s) for o, s in zip(ns["fun"]([float(a) for a in U], P), shapes)]
+
+        def fun(U, P):
+            out = []
+            for o, s in zip(ns["fun"](U, P), shapes):
+                a = np.zeros((len(o), U.shape[1]), dtype=np.result_type(U, float, *(np.asarray(v).dtype for v in P)))
+                for i, val in enumerate(o):
+                    a[i] = val
+                out.append(np.moveaxis(a, 0, -1).reshape((U.shape[1],) + s))
+            return out
+
+        return fun
+
+    def _function(self, key, outputs, vectorised=False):
+        if (key, vectorised) not in self._numeric:
+            self._numeric[key, vectorised] = self.compile(outputs, vectorised)
+        return self._numeric[key, vectorised]
 
     def evaluate(self, U, P=None):
         """``M, f, Q, A, b, x_dot`` at the state ``U`` (current parameter values, or the vector ``P``)."""
-        if self._numeric is None:
-            self._numeric = self.compile([self.M, self.f, self.Q, self.A, self.b, self.xdot])
-        M, f, Q, A, b, xd = self._numeric(U, list(self.parameter_vector() if P is None else P))
+        fun = self._function("system", [self.M, self.f, self.Q, self.A, self.b, self.xdot])
+        M, f, Q, A, b, xd = fun(U, list(self.parameter_vector() if P is None else P))
         return M, f[:, 0], Q[:, 0], A, b[:, 0], xd[:, 0]
+
+    def accelerations(self, U, v_dot, P=None):
+        """Accelerations of the coordinates from those of the bodies (``z_ddot = S v_dot + s0`` with minimal states)."""
+        if not self.minimal:
+            return v_dot
+        S_, s0 = self._function("select", [self.S, self.s0])(U, list(self.parameter_vector() if P is None else P))
+        return S_ @ v_dot + s0[:, 0]
 
     def numeric_rhs(self, Q_ext=None):
         """``rhs(t, U)`` with the current parameter values; ``Q_ext(t, U)``: optional additional generalised force."""
-        P = self.parameter_vector()
+        P = list(self.parameter_vector())
 
         def rhs(t, U):
             M, f, Q, A, b, xd = self.evaluate(U, P)
             if Q_ext is not None:
                 Q = Q + Q_ext(t, U)
-            return np.concatenate([xd, udwadia_kalaba(M, Q - f, A, b)[0]])
+            return np.concatenate([xd, self.accelerations(U, udwadia_kalaba(M, Q - f, A, b)[0], P)])
 
         return rhs
 
@@ -719,18 +907,24 @@ class SymbolicMultibodySystem:
         return [np.asarray(U)[: self.n]], np.zeros(0), [np.asarray(U)[self.n :]]
 
     def constraint_matrix(self, xs):
+        if self.minimal:
+            return np.zeros((0, self.n))
         return self.evaluate(np.concatenate([xs[0], np.zeros(self.n)]))[3]
 
     def kinematics(self, U):
         return self.evaluate(U)[5]
 
     # ------------------------------------------------------------------ MATLAB export
-    def _octave(self, name, outputs, signature, comment=""):
-        """Source of one MATLAB function; ``outputs``: list of (variable, expression)."""
+    def _octave(self, name, outputs, signature, comment="", columns="size(U,2)"):
+        """Source of one MATLAB function; ``outputs``: list of (variable, expression).
+
+        The code is elementwise: ``U`` may have ``K`` columns and scalar parameters may be ``1 x K``.  Column vectors are returned as
+        ``r x K``, matrices as ``r x c x K``.
+        """
         exprs = [(v, sp.Matrix(e) if isinstance(e, sp.MatrixBase) else sp.Matrix([e])) for v, e in outputs]
         items = self.tape.required([x for _, m in exprs for x in m])
-        rep = {**{self.p.q[i]: sp.Symbol(f"U({i + 1})") for i in range(self.n)},
-               **{self.p.qd[i]: sp.Symbol(f"U({self.n + i + 1})") for i in range(self.n)}}
+        rep = {**{self.p.q[i]: sp.Symbol(f"U({i + 1},:)") for i in range(self.n)},
+               **{self.p.qd[i]: sp.Symbol(f"U({self.n + i + 1},:)") for i in range(self.n)}}
         pr = OctaveCodePrinter({"precision": 17})
         used = set().union(*(e.free_symbols for _, e in items), *(m.free_symbols for _, m in exprs))
         params = sorted({getattr(s, "_matrix", s.name) for s in used if isinstance(s, ma.ModelSymbol)})
@@ -738,16 +932,65 @@ class SymbolicMultibodySystem:
         code += [f"\t%  {line}" for line in comment.split("\n") if line]
         code += [f"\t{k} = p.{k};" for k in params]
         code += [f"\t{s} = {pr.doprint(e.xreplace(rep))};" for s, e in items]
-        point = any(isinstance(a, ma.model_parameters.VarElement) for _, m in exprs for a in m.atoms(sp.matrices.expressions.matexpr.MatrixElement))
+        code.append(f"\tK = {columns};")
         for v, m in exprs:
             r, c = m.shape
-            if r == 0 or c == 0 or (c > 1 and m.is_zero_matrix):
-                code.append(f"\t{v} = zeros({r},{c});")
-            elif c > 1 or (r > 6 and not point):  # matrices: assign the nonzero entries
-                code.append(f"\t{v} = zeros({r},{c});")
-                code += [f"\t{v}({i + 1},{j + 1}) = {pr.doprint(m[i, j].xreplace(rep))};" for i in range(r) for j in range(c) if m[i, j] != 0]
-            else:
-                code.append(f"\t{v} = [" + "; ".join(pr.doprint(e.xreplace(rep)) for e in m) + "];")
+            code.append(f"\t{v} = zeros({r},{'K' if c == 1 else f'{c},K'});")
+            for i in range(r):
+                for j in range(c):
+                    if m[i, j] != 0:
+                        code.append(f"\t{v}({i + 1},{':' if c == 1 else f'{j + 1},:'}) = {pr.doprint(m[i, j].xreplace(rep))};")
+        return "\n".join(code) + "\nend\n"
+
+    def _octave_dual(self, name, outputs, arguments="p,U"):
+        """MATLAB function with the values of ``outputs`` and their exact derivatives along every state direction.
+
+        Forward-mode differentiation of the tape.  For ``K`` states the results have ``2 n K`` columns/pages, state direction running
+        fastest: ``value + 1i*1e-30*derivative``, i.e. what the plain function returns for complex steps, but the long part of the code is real
+        (MATLAB recompiles functions of this length again and again when complex intermediates turn real).
+        """
+        exprs = [(v, sp.Matrix(e) if isinstance(e, sp.MatrixBase) else sp.Matrix([e])) for v, e in outputs]
+        items = self.tape.required([x for _, m in exprs for x in m])
+        ns = 2 * self.n
+        states = {s: i for i, s in enumerate([*self.p.q, *self.p.qd])}
+        rep = {s: sp.Symbol(f"U({i + 1},:)") for s, i in states.items()}
+        pr = OctaveCodePrinter({"precision": 17})
+        text = lambda e: pr.doprint(e.xreplace(rep))
+        active = set()  # intermediates that depend on the states
+
+        def tangent(e):
+            """Code of the derivative of ``e`` (``2 n x K``), or None."""
+            deps = sorted((e.free_symbols & active) | (e.atoms(sp.Function, sp.Derivative) & states.keys()), key=str)
+            terms = []
+            for a in deps:
+                d = e.diff(a)
+                if d == 0:
+                    continue
+                seed = f"I(:,{states[a] + 1})" if a in states else f"d{a}"
+                terms.append(seed if d == 1 else f"-{seed}" if d == -1 else f"({text(d)}).*{seed}")
+            return " + ".join(terms) if terms else None
+
+        used = set().union(*(e.free_symbols for _, e in items), *(m.free_symbols for _, m in exprs))
+        params = sorted({getattr(s, "_matrix", s.name) for s in used if isinstance(s, ma.ModelSymbol)})
+        code = [f"function [{','.join(v for v, _ in exprs)}] = {name}({arguments})",
+                f"\t%{name.upper()} Auto-generated function from moyra (moyra.multibody.symbolic)",
+                f"\t%  value + 1i*1e-30*derivative along the {ns} states; columns/pages: direction fastest, then the columns of U"]
+        code += [f"\t{k} = p.{k};" for k in params]
+        code += [f"\tK = size(U,2);  I = eye({ns});"]
+        for s, e in items:
+            t = tangent(e)
+            code.append(f"\t{s} = {text(e)};")
+            if t is not None:
+                active.add(s)
+                code.append(f"\td{s} = {t};")
+        for v, m in exprs:
+            r, c = m.shape
+            code.append(f"\t{v} = complex(zeros({r},{f'{ns}*K' if c == 1 else f'{c},{ns}*K'}));")
+            for i in range(r):
+                for j in range(c):
+                    if m[i, j] != 0:
+                        code.append(f"\t{v}({i + 1},{':' if c == 1 else f'{j + 1},:'}) = dual({text(m[i, j])},{tangent(m[i, j]) or '0'});")
+        code += ["", "\tfunction v = dual(w,dw)", f"\t\tO = zeros({ns},K);", "\t\tv = reshape(complex(w + O,1e-30*dw + O),1,[]);", "\tend"]
         return "\n".join(code) + "\nend\n"
 
     def _octave_initial_state(self):
@@ -755,7 +998,7 @@ class SymbolicMultibodySystem:
         free = [b for b in self.bodies if not b.clamped]
         out = [(f"{v}{i}", e) for i, b in enumerate(free) for v, e in zip("rR", poses[b.name])]
         src = self._octave("get_U0", out, "U0 = get_U0(p)", "Undeformed system at rest, assembled with the parameters p.\n"
-                           "Call it again after changing a geometric parameter (length, sweep, flare, offsets).")
+                           "Call it again after changing a geometric parameter (length, sweep, flare, offsets).", columns="1")
         src = src[: src.rindex("end\n")] + f"\tU0 = zeros({2 * self.n},1);\n"
         for i, b in enumerate(free):
             k = self.slices[b.name].start
@@ -772,15 +1015,20 @@ class SymbolicMultibodySystem:
         folder = os.path.join(base_dir, f"@{class_name}")
         os.makedirs(folder, exist_ok=True)
         layout = "\n".join(f"U({s.start + 1}:{s.stop}) coordinates, U({self.n + s.start + 1}:{self.n + s.stop}) velocities of {k}"
-                           for k, s in self.slices.items())
+                           for k, s in self.coordinates.items())
+        S_, s0 = (self.S, self.s0) if self.minimal else (sp.eye(self.nv), sp.zeros(self.nv, 1))
         files = {"get_system": self._octave(
-            "get_system", [("M", self.M), ("f", self.f), ("Q", self.Q), ("A", self.A), ("b", self.b), ("xdot", self.xdot)],
-            "[M,f,Q,A,b,xdot] = get_system(p,U)", "M*vdot + f = Q, A*vdot = b, U = [x; v]\n" + layout)}
-        single = dict(get_M=self.M, get_f=self.f, get_Q=self.Q, get_A=self.A, get_b=self.b, get_G=self.G, get_KE=self.T, get_PE=self.U)
+            "get_system", [("M", self.M), ("f", self.f), ("Q", self.Q), ("A", self.A), ("b", self.b), ("xdot", self.xdot), ("S", S_), ("s0", s0)],
+            "[M,f,Q,A,b,xdot,S,s0] = get_system(p,U)",
+            "M*vdot + f = Q, A*vdot = b; Udot = [xdot; S*vdot + s0]\nU may have several columns (results: one page/column each)\n" + layout)}
+        single = dict(get_M=self.M, get_f=self.f, get_Q=self.Q, get_A=self.A, get_b=self.b, get_KE=self.T, get_PE=self.U)
+        if not self.minimal:
+            single["get_G"] = self.G
         for name, expr in {**single, **self.funcs}.items():
             syms = {a.parent.name for a in expr.atoms(sp.matrices.expressions.matexpr.MatrixElement)}
             args = "".join(f",{v}" for v in ("W", "Xi") if v in syms)
-            files[name] = self._octave(name, [("out", expr)], f"out = {name}(p,U{args})")
+            files[name] = self._octave(name, [("out", expr)], f"out = {name}(p,U{args})",
+                                       columns="max(size(U,2),size(Xi,2))" if "Xi" in syms else "size(U,2)")
         files["get_dUdt"] = MATLAB_UK
         files["get_U0"] = self._octave_initial_state()
         for name, src in files.items():
@@ -791,19 +1039,24 @@ class SymbolicMultibodySystem:
 
 
 MATLAB_UK = """function [dU,Fc] = get_dUdt(p,U,Q_ext)
-\t%GET_DUDT State derivative of the constrained system (Udwadia-Kalaba), U = [x; v]
-\t%  Q_ext (optional): additional generalised forces, n x 1
+\t%GET_DUDT State derivative of the constrained system (Udwadia-Kalaba)
+\t%  U: one state per column; Q_ext (optional): additional generalised forces, one column per state
 \t%  Fc: generalised constraint forces of the joints
-\t[M,f,Q,A,b,xdot] = get_system(p,U);
+\t[M,f,Q,A,b,xdot,S,s0] = get_system(p,U);
 \tif nargin > 2
 \t\tQ = Q + Q_ext;
 \tend
-\tR = chol(M);                 % M = R'*R
-\ta = R\\(R'\\(Q - f));          % unconstrained acceleration
-\tC = A/R;                     % mass-orthonormal constraint Jacobian
-\tz = pinv(C)*(b - A*a);
-\tdU = [xdot; a + R\\z];
-\tFc = R'*z;
+\tFc = zeros(size(Q));
+\tacc = zeros(size(s0));
+\tfor k = 1:size(U,2)
+\t\tR = chol(M(:,:,k));                 % M = R'*R
+\t\ta = R\\(R'\\(Q(:,k) - f(:,k)));      % unconstrained acceleration
+\t\tC = A(:,:,k)/R;                    % mass-orthonormal constraint Jacobian
+\t\tz = pinv(C)*(b(:,k) - A(:,:,k)*a);
+\t\tFc(:,k) = R'*z;
+\t\tacc(:,k) = S(:,:,k)*(a + R\\z) + s0(:,k);
+\tend
+\tdU = [xdot; acc];
 end
 """
 
@@ -833,7 +1086,8 @@ def _Rz(angle):
     return sp.Matrix([[c, -s, 0], [s, c, 0], [0, 0, 1]])
 
 
-def ffwt_system(n_theta=4, n_psi=2, n_phi=2, n_s=12, sides=("R",), clamped=True, spring=True, offset=False, verbose=False):
+def ffwt_system(n_theta=4, n_psi=2, n_phi=2, n_s=12, sides=("R",), clamped=True, spring=True, offset=False, verbose=False,
+                minimal=False, locked=False, distributed=False, cg=False, masses=None):
     """Flexible wing(s) with a rigid folding wingtip on a flared hinge, with adjustable wing and wingtip sweep.
 
     World axes: ``x`` along the freestream direction, ``y`` towards the right wing tip, ``z`` normal to the wing.  The left wing
@@ -845,34 +1099,44 @@ def ffwt_system(n_theta=4, n_psi=2, n_phi=2, n_s=12, sides=("R",), clamped=True,
     sweep; equal sweeps give a straight wing, different ones a planform kink at the hinge.  In axes with ``z`` down and ``x``
     forward (``g_v = [0, 0, 1]``) positive sweep is aft and forward sweep negative; with ``z`` up it is the reverse.
 
+    ``Aoa``: angle of attack of the wing root [rad], nose up for either direction of ``z``; it turns the whole planform about ``y``.
+
     Wing parameters: ``L_w`` (along the swept wing axis: ``semispan / cos(Sweep_w)`` for a fixed span), ``rho_w, EIx_w, GJ_w,
     EIz_w, EI12_w, Irot_w``; tip: ``m_f, X_f, I_f`` in the wingtip's own (swept) axes relative to the hinge point, right-hand
     side; hinge: ``k_h, d_h, theta0_h`` and, with ``offset=True``, the hinge position ``X_h`` in the axes of the wing-tip section.
     A positive fold angle rotates the tip towards ``+z`` on both sides.  ``clamped=False``: floating root frames welded to the
     ground by a joint (paper form); the wing sweep then enters through the initial state only.
 
-    Geometric parameters need no new generation, but a new assembled state: ``initial_state()`` / ``get_U0(p)``.
+    Geometric parameters need no new generation, but a new assembled state: ``initial_state()`` / ``get_U0(p)``.  With
+    ``minimal=True`` (states: beam coordinates and fold angle) every state is assembled.
+
+    ``locked``: hinge locked at zero fold.  ``distributed, cg, masses``: see :class:`SymbolicBeam`; chordwise offsets are positive along
+    ``+x`` for the right wing.
     """
     bodies, joints = [], []
     lam = ma.ModelSymbol(value=0.3, string="Lambda", comment="flare angle of the hinge line from the x axis [rad]")
     Sw = ma.ModelSymbol(value=0.0, string="Sweep_w", comment="wing sweep, rotation about +z [rad] (z down: positive aft)")
     Sf = ma.ModelSymbol(value=0.0, string="Sweep_f", comment="wingtip sweep at zero fold, absolute, rotation about +z [rad] (z down: positive aft)")
+    aoa = ma.ModelSymbol(value=0.0, string="Aoa", comment="angle of attack of the wing root [rad]")
+    ca, sa = sp.cos(aoa), sp.sin(aoa)
+    pitch = sp.Matrix([[ca, 0, sa], [0, 1, 0], [-sa, 0, ca]])
     Xh = ma.ModelVector(value=[0, 0, 0], length=3, string="X_h", comment="hinge point relative to the wing tip section")
     for s in sides:
         right = s == "R"
         sgn = 1 if right else -1
-        R0 = _Rz(sgn * Sw) * (sp.eye(3) if right else sp.diag(-1, -1, 1))  # left wing: mirrored sweep, turned by pi about z
+        R0 = pitch * _Rz(sgn * Sw) * (sp.eye(3) if right else sp.diag(-1, -1, 1))  # left wing: mirrored sweep, turned by pi about z
         mirror = (sgn, 1, 1)
-        wing = SymbolicBeam(f"wing_{s}", n_theta, n_psi, n_phi, n_s=n_s, clamped=clamped, R0=R0, mirror=not right)
+        wing = SymbolicBeam(f"wing_{s}", n_theta, n_psi, n_phi, n_s=n_s, clamped=clamped, R0=R0, mirror=not right,
+                            distributed=distributed, cg=cg, masses=masses)
         tip = SymbolicRigidBody(f"fwt_{s}", mirror=mirror)
         bodies += [wing, tip]
         if not clamped:
             joints.append(SymbolicJoint(f"root_{s}", "clamp", None, wing, atB="root", R_rest=R0))
         off = tuple(mirror[i] * Xh[i] for i in range(3)) if offset else (0, 0, 0)
         # relative to the wing the tip is turned by Sweep_f - Sweep_w, relative to the tip the hinge line by Lambda - Sweep_f
-        joints.append(SymbolicJoint(s, "revolute", wing, tip, offsetA=off, R_rest=_Rz(sgn * (Sf - Sw)), flare=sgn * (lam - Sf), spring=spring))
-    system = SymbolicMultibodySystem(bodies, joints, verbose=verbose)
-    system.p.Lambda, system.p.Sweep_w, system.p.Sweep_f = lam, Sw, Sf
+        joints.append(SymbolicJoint(s, "clamp" if locked else "revolute", wing, tip, offsetA=off, R_rest=_Rz(sgn * (Sf - Sw)), flare=sgn * (lam - Sf), spring=spring))
+    system = SymbolicMultibodySystem(bodies, joints, verbose=verbose, minimal=minimal)
+    system.p.Lambda, system.p.Sweep_w, system.p.Sweep_f, system.p.Aoa = lam, Sw, Sf, aoa
     if offset:
         system.p.X_h = Xh
     return system

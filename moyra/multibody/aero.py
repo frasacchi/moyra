@@ -1,0 +1,582 @@
+"""Unsteady lifting line on the exact geometry of a :class:`~moyra.multibody.symbolic.SymbolicMultibodySystem` (paper section V).
+
+Every strip ``j`` has three states: two lag states of the Wagner function (R.T. Jones) and the bound circulation, whose trailing
+filaments, parallel to the freestream, induce the downwash of the whole wing on the deformed, folded geometry (paper eqs. 44-56)::
+
+    alpha_0 = atan(v_z / v_x)                     relative flow at the 3/4 chord in strip axes (e_x along the chord, e_z normal)
+    alpha   = alpha_0 + w / v_x,                  w = A D Gamma
+    x_i'    = alpha - beta^2 v_x / b n_i x_i,     alpha_eff = Phi_0 alpha + beta^2 v_x / b sum m_i n_i x_i
+    Gamma'  = c_na v_x^2 / 2 ( alpha_eff - Gamma / (c_na v_x b) )
+    c_n     = c_na alpha_eff + pi b theta_dot / v_x,          c_m = -pi/2 b theta_dot / v_x   (about the 1/4 chord)
+
+Limits of the model (as in the paper): attached flow with a linear lift curve, forces normal to the chord (no leading-edge suction, no
+drag), no apparent-mass accelerations, straight wake filaments.
+
+The strip kinematics and the projection of the strip loads on the generalised forces are closed-form expressions on the tape of the
+system; only the influence matrix ``A`` and the state equations are array code (:func:`lifting_line`, and its MATLAB twin).
+:class:`AeroelasticSystem` combines both into ``X' = F(X)``, ``X = [z, z_dot, x_1, x_2, Gamma]``.
+"""
+
+import os
+
+import numpy as np
+import sympy as sp
+
+import moyra as ma
+
+from . import analysis
+from .symbolic import SymbolicBeam, _Rz, _symbol, _vector, ffwt_system
+
+M_I, N_I = np.array([0.165, 0.335]), np.array([0.0455, 0.3])  # Jones' approximation of the Wagner function
+PHI_0 = 1.0 - M_I.sum()
+
+
+class Segment:
+    """Part of a lifting surface carried by one body: strips between the span fractions ``nodes`` of the body's ``y`` axis.
+
+    planform : 3x3 orientation of the undeformed body in the world axes without the root angle of attack (sympy).
+    length, chord_in, chord_out : sympy expressions; the chord is linear in between.
+    hinge : the revolute joint at the outboard end, whose flared line bounds the last strip and the first one of the next segment.
+    """
+
+    def __init__(self, body, planform, nodes, length, chord_in, chord_out, hinge=None):
+        self.body, self.planform, self.nodes = body, sp.Matrix(planform), [float(a) for a in nodes]
+        self.length, self.chord_in, self.chord_out, self.hinge = length, chord_in, chord_out, hinge
+
+    def chord(self, s):
+        return self.chord_in + (self.chord_out - self.chord_in) * sp.Float(s)
+
+    def anchor(self, tape, s):
+        if isinstance(self.body, SymbolicBeam):
+            return self.body.anchor(tape, "root" if s == 0 else ("tip" if s == 1 else s))
+        return self.body.anchor(tape, "tip", (0, self.length * sp.Float(s), 0))
+
+
+class LiftingLine:
+    """Strips and trailing filaments of one or two half wings.
+
+    surfaces : list of ``(side, [segments from the root outwards])`` with ``side`` = +1 (right, towards +y) or -1 (left).
+    image : reflect the wake at the plane ``y = 0`` (tunnel wall / symmetric flow); use it for a single half wing.
+    induced : ``False`` gives two-dimensional strip theory.
+
+    Parameters: ``U_inf, rho_inf, a_inf``, ``u_v`` (direction of the flow, unit vector along ``x``: ``(1, 0, 0)`` with ``z`` up), ``x_ea``
+    (beam axis as fraction of the chord from the leading edge), ``cna`` (lift-curve slope) and ``kappa_a`` (one factor per strip on
+    it, the planform factors of paper eq. 60).
+    """
+
+    def __init__(self, system, surfaces, image=True, induced=True):
+        self.system, self.surfaces, self.image, self.induced = system, surfaces, image, induced
+        p, tape = system.p, system.tape
+        let = tape.let
+        U = _symbol(p, "U_inf", 10.0, "airspeed")
+        self.rho = _symbol(p, "rho_inf", 1.225, "air density")
+        self.a = _symbol(p, "a_inf", 340.0, "speed of sound")
+        u = self.u = _vector(p, "u_v", [1, 0, 0], "direction of the freestream (unit vector along x)")
+        xea = _symbol(p, "x_ea", 0.25, "beam axis, fraction of the chord")
+        cna = _symbol(p, "cna", 2 * np.pi, "sectional lift-curve slope")
+        self.N = N = sum(len(g.nodes) - 1 for _, seg in surfaces for g in seg)
+        kappa = _vector(p, "kappa_a", [1.0] * N, "planform factor of the lift-curve slope of every strip")
+        flow = U * u
+        out = {k: [] for k in ("ez", "Pm", "Pn", "vx", "vz", "V2", "rate", "c", "ds", "cn", "QF", "QM")}
+        rows, j0, k0 = [], 0, 0
+        nn = N + len(surfaces)
+        D = np.zeros((nn, N))
+        for side, segments in surfaces:
+            out_dir = sp.Matrix([0, side, 0])
+            j_start, shift_in = j0, sp.S.Zero
+            for i_seg, seg in enumerate(segments):
+                flat = sp.diag(1, 1, 0) * let(seg.planform.T * u)
+                ex_loc = let(flat / let(sp.sqrt(let((flat.T * flat)[0]))))  # chord: along the flow in the undeformed planform (eq. 45)
+                axis_y = let((seg.planform[:, 1].T * out_dir)[0])  # spanwise extent per unit length of the body axis
+                node = lambda s, a: let(a["p"] + (sp.Rational(1, 4) - xea) * seg.chord(s) * (a["E"] * ex_loc))
+                shift_out = sp.S.Zero
+                if seg.hinge is not None:
+                    nxt = segments[i_seg + 1]
+                    h0 = nxt.planform * _Rz(seg.hinge.flare)[:, 0]  # hinge line in the planform
+                    h0x = let((h0.T * u)[0])
+                    shift_out = let((sp.Rational(1, 2) - xea) * seg.chord(1.0) * (h0.T * out_dir)[0] / h0x)  # mean width change
+                if i_seg == 0:
+                    out["Pn"].append(node(seg.nodes[0], seg.anchor(tape, seg.nodes[0])))
+                for s0, s1 in zip(seg.nodes[:-1], seg.nodes[1:]):
+                    sm, last = 0.5 * (s0 + s1), s1 == seg.nodes[-1]
+                    a, c = seg.anchor(tape, sm), let(seg.chord(sm))
+                    ex, ez = let(a["E"] * ex_loc), a["E"][:, 2]
+                    ey = let(ez.cross(ex))
+                    arm = let((sp.Rational(3, 4) - xea) * c)
+                    V = let(flow - a["v"] - a["w"].cross(let(arm * ex)))
+                    width = seg.length * sp.Float(s1 - s0) * axis_y
+                    if s0 == seg.nodes[0]:
+                        width -= shift_in
+                    if last:
+                        width += shift_out
+                    out["ez"].append(ez)
+                    out["Pm"].append(node(sm, a))
+                    out["vx"].append(let((V.T * ex)[0]))
+                    out["vz"].append(let((V.T * ez)[0]))
+                    out["V2"].append(let((V.T * V)[0]))
+                    out["rate"].append(let((a["w"].T * ey)[0]))
+                    out["c"].append(c)
+                    out["ds"].append(let(width))
+                    out["cn"].append(let(cna * kappa[j0]))
+                    for key, J, e in (("QF", a["Jv"], ez), ("QM", a["Jw"], ey)):
+                        q = sp.zeros(system.nv, 1)
+                        q[system.slices[seg.body.name], :] = let(J.T * e)
+                        out[key].append(q)
+                    if last and seg.hinge is not None:  # on the hinge line, hence common to both bodies
+                        a1 = seg.anchor(tape, s1)
+                        h = seg.hinge._hinge(tape, p, a1)[0][:, 0]
+                        out["Pn"].append(let(a1["p"] + (sp.Rational(1, 4) - xea) * seg.chord(1.0) / h0x * h))
+                    else:
+                        out["Pn"].append(node(s1, seg.anchor(tape, s1)))
+                    j0 += 1
+                shift_in = shift_out
+            # filament k takes Gamma_(k-1) - Gamma_k; the root filament cancels with its image (paper eq. 53)
+            for j in range(j_start, j0):
+                D[k0 + j - j_start, j] -= side
+                D[k0 + j - j_start + 1, j] += side
+            if image:
+                D[k0, :] = 0.0
+            k0 += j0 - j_start + 1
+        self.D = D
+        cols = lambda v: sp.Matrix.hstack(*v)
+        col = lambda v: sp.Matrix(v)
+        self.outputs = dict(QF=cols(out["QF"]), QM=cols(out["QM"]), ez=cols(out["ez"]), Pm=cols(out["Pm"]), Pn=cols(out["Pn"]),
+                            **{k: col(out[k]) for k in ("vx", "vz", "V2", "rate", "c", "ds", "cn")},
+                            u=u, rho=sp.Matrix([self.rho]), a=sp.Matrix([self.a]), xea=sp.Matrix([xea]))
+        self.n_states = 3 * N
+
+
+def influence_matrix(ez, Pm, Pn, u, image=True):
+    """``A_jk``: normal velocity at the 1/4-chord midpoints per unit strength of the filaments (paper eqs. 55-56).
+
+    Shapes ``ez, Pm (K, 3, N)``, ``Pn (K, 3, Nn)``, ``u (K, 3)``; result ``(K, N, Nn)``.
+    """
+
+    def normal_velocity(P):
+        r = Pm[:, :, :, None] - P[:, :, None, :]
+        d = np.sqrt((r**2).sum(1))
+        ur = np.einsum("ka,kajn->kjn", u, r)
+        # e_z . (u x r) = (e_z x u) . r
+        exu = np.cross(ez, u[:, :, None], axis=1)
+        return np.einsum("kaj,kajn->kjn", exu, r) / (4 * np.pi * d * (d - ur))
+
+    A = normal_velocity(Pn)
+    if image:
+        A = A - normal_velocity(Pn * np.array([1.0, -1.0, 1.0])[None, :, None])
+    return A
+
+
+def lifting_line(k, xa, D, image=True, induced=True):
+    """Strip loads and state derivatives.  ``k``: dict of the kinematic arrays (leading axis ``K``), ``xa``: ``(K, 3 N)``.
+
+    Returns ``(F, M, xa_dot, extra)``: normal force and moment about the beam axis of every strip, ``(K, N)``.
+    """
+    N = k["c"].shape[1]
+    c, vx, V2, cn_a = k["c"], k["vx"], k["V2"], k["cn"]
+    x1, x2, G = xa[:, :N], xa[:, N : 2 * N], xa[:, 2 * N :]
+    b = c / 2
+    w = np.zeros_like(c)
+    if induced:
+        A = influence_matrix(k["ez"], k["Pm"], k["Pn"], k["u"], image)
+        w = np.einsum("kjn,nm,km->kj", A, D, G) * k["u"][:, :1]
+    alpha = np.arctan(k["vz"] / vx) + w / vx  # vx > 0
+    beta2 = 1.0 - V2 / k["a"] ** 2
+    lag = beta2 * vx / b
+    a_eff = PHI_0 * alpha + lag * (M_I[0] * N_I[0] * x1 + M_I[1] * N_I[1] * x2)
+    x_dot = np.concatenate([alpha - lag * N_I[0] * x1, alpha - lag * N_I[1] * x2, cn_a * vx**2 / 2 * a_eff - vx / (2 * b) * G], axis=1)
+    red = b * k["rate"] / vx
+    q = 0.5 * k["rho"] * V2 * c * k["ds"]
+    F = q * (cn_a * a_eff + np.pi * red)
+    M = -q * c * np.pi / 2 * red + (k["xea"] - 0.25) * c * F
+    return F, M, x_dot, dict(alpha=alpha, a_eff=a_eff, w=w)
+
+
+def _uk_batch(M, F, A, b):
+    """Udwadia-Kalaba accelerations of ``K`` systems at once (independent constraint rows)."""
+    solve = lambda B: np.linalg.solve(M, B)
+    a = solve(F[..., None])[..., 0]
+    if A.shape[1] == 0:
+        return a
+    MA = solve(np.swapaxes(A, 1, 2))  # R^-1 C^+ = M^-1 A^T (A M^-1 A^T)^-1 for full row rank
+    lam = np.linalg.solve(A @ MA, (b - np.einsum("kij,kj->ki", A, a))[..., None])
+    return a + (MA @ lam)[..., 0]
+
+
+class AeroelasticSystem:
+    """``X' = F(X)`` of a multibody system with minimal states and a lifting line, ``X = [z, z_dot, x_1, x_2, Gamma]``.
+
+    ``C_s``: structural damping matrix on the beam coordinates, ``Q_q = -C_s q_dot`` (zero by default, see :meth:`set_modal_damping`).
+    """
+
+    def __init__(self, system, aero):
+        if not system.minimal:
+            raise ValueError("the aeroelastic system needs minimal=True")
+        self.system, self.aero, self.p = system, aero, system.p
+        self.nz, self.nX = system.n, 2 * system.n + aero.n_states
+        flexible = [b for b in system.bodies if b.nq]
+        self.iz = np.concatenate([np.arange(system.coordinates[b.name].start, system.coordinates[b.name].stop) for b in flexible])
+        self.iv = np.concatenate([np.arange(system.slices[b.name].stop - b.nq, system.slices[b.name].stop) for b in flexible])
+        self.C_s = np.zeros((self.iz.size, self.iz.size))
+        self._structure = dict(M=system.M, f=system.f, Q=system.Q, A=system.A, b=system.b, S=system.S, s0=system.s0)
+        self._names = list(self._structure) + list(aero.outputs)
+        self._fun = None
+
+    def set_values(self, **values):
+        self.system.set_values(**values)
+
+    # ------------------------------------------------------------------ evaluation
+    def _parameters(self, over):
+        """Parameter list with the entries ``over`` (name: scalar or ``(K,)`` array) replaced."""
+        P = list(self.system.parameter_vector())
+        if over:
+            index = {getattr(s, "name", None): i for i, (s, _) in enumerate(self.system._parameters())}
+            for name, val in over.items():
+                P[index[name]] = val
+        return P
+
+    def terms(self, X, **over):
+        if self._fun is None:
+            self._fun = self.system.compile([*self._structure.values(), *self.aero.outputs.values()], vectorised=True)
+        k = dict(zip(self._names, self._fun(X[: 2 * self.nz], self._parameters(over))))
+        return {n: (v[:, :, 0] if n not in ("M", "A", "S", "QF", "QM", "ez", "Pm", "Pn") else v) for n, v in k.items()}
+
+    def rhs(self, X, **over):
+        """``F(X)`` for one state or for ``K`` states in columns; ``over``: parameter values, scalars or one per column."""
+        X = np.asarray(X)
+        single = X.ndim == 1
+        X = X[:, None] if single else X
+        k = self.terms(X, **over)
+        F, Mo, xa_dot, _ = lifting_line(k, X[2 * self.nz :].T, self.aero.D, self.aero.image, self.aero.induced)
+        zd = X[self.nz : 2 * self.nz].T
+        Q = k["Q"] - k["f"] + np.einsum("kij,kj->ki", k["QF"], F) + np.einsum("kij,kj->ki", k["QM"], Mo)
+        Q[:, self.iv] -= zd[:, self.iz] @ self.C_s.T
+        acc = _uk_batch(k["M"], Q, k["A"], k["b"])
+        out = np.concatenate([zd, np.einsum("kij,kj->ki", k["S"], acc) + k["s0"], xa_dot], axis=1).T
+        return out[:, 0] if single else out
+
+    def loads(self, X, **over):
+        """Strip loads ``F, M`` and angles of attack at one state."""
+        X = np.asarray(X, dtype=float)[:, None]
+        k = self.terms(X, **over)
+        F, Mo, _, extra = lifting_line(k, X[2 * self.nz :].T, self.aero.D, self.aero.image, self.aero.induced)
+        return dict(F=F[0], M=Mo[0], y=k["Pm"][0, 1], c=k["c"][0], ds=k["ds"][0], **{n: v[0] for n, v in extra.items()})
+
+    def jacobian(self, X, **over):
+        """``dF/dX`` by complex steps, exact to round-off."""
+        X = np.asarray(X, dtype=float)
+        h = 1e-30
+        return self.rhs(X[:, None] + 1j * h * np.eye(X.size), **over).imag / h
+
+    def scaling(self, z0=None):
+        """Matrix ``T`` of the well-scaled states ``Y``, ``X = T Y``, for continuation codes.
+
+        ``z`` and ``z_dot`` are expressed in the wind-off modes, the rates divided by the modal frequencies, and the aerodynamic states are
+        divided by their steady values per radian at the current airspeed.  The Jacobian in ``Y`` is of
+        the order of the highest frequency instead of its square, which matters for equations with ``J^2`` (Hopf curves).
+        """
+        f, Phi, _ = self.wind_off_modes(z0)
+        n = self.nz
+        T = np.eye(self.nX)
+        T[:n, :n] = Phi
+        T[n : 2 * n, n : 2 * n] = Phi * (2 * np.pi * np.maximum(np.abs(f), 1.0))
+        k = self.terms(np.zeros((self.nX, 1)))
+        b, v = k["c"][0] / 2, float(np.sqrt(k["V2"][0].mean()))
+        steady = np.concatenate([b / (v * N_I[0]), b / (v * N_I[1]), k["cn"][0] * v * b])  # steady states per unit angle of attack
+        T[2 * n :, 2 * n :] = np.diag(steady)
+        return T
+
+    # ------------------------------------------------------------------ analyses
+    def equilibrium(self, X0=None, tol=1e-9, maxit=60, max_step=0.3, **over):
+        X = np.zeros(self.nX) if X0 is None else np.array(X0, dtype=float)
+        X[self.nz : 2 * self.nz] = 0.0
+        for _ in range(maxit):
+            r = self.rhs(X, **over)
+            if np.abs(r).max() < tol:
+                return X
+            dX = np.linalg.solve(self.jacobian(X, **over), -r)
+            X = X + dX * min(1.0, max_step / max(np.abs(dX[: self.nz]).max(), 1e-300))
+        raise RuntimeError(f"equilibrium: no convergence in {maxit} iterations (residual {np.abs(r).max():.2e})")
+
+    def stability(self, name, values, X0=None, **over):
+        """Equilibria and eigenvalues for the ``values`` of the parameter ``name``: arrays ``(nv, nX)`` and ``(nv, nX)``."""
+        Xs, lam, X = [], [], X0
+        for v in values:
+            X = self.equilibrium(X, **{name: v}, **over)
+            Xs.append(X)
+            lam.append(np.linalg.eigvals(self.jacobian(X, **{name: v}, **over)))
+        return np.array(Xs), np.array(lam)
+
+    def hopf(self, name, lo, hi, X0=None, tol=1e-7, **over):
+        """Bisection for the value of ``name`` between ``lo`` (stable) and ``hi`` (unstable) with an imaginary pair; returns
+        ``(value, omega, X)``."""
+
+        def growth(v, X):
+            X = self.equilibrium(X, **{name: v}, **over)
+            lam = np.linalg.eigvals(self.jacobian(X, **{name: v}, **over))
+            lam = lam[np.abs(lam.imag) > 1e-3]
+            i = np.argmax(lam.real)
+            return lam[i].real, abs(lam[i].imag), X
+
+        g0, _, X = growth(lo, X0)
+        if g0 > 0 or growth(hi, X)[0] < 0:
+            raise ValueError("the interval does not bracket a change of stability")
+        while hi - lo > tol * max(1.0, abs(hi)):
+            mid = 0.5 * (lo + hi)
+            g, om, Xm = growth(mid, X)
+            if g < 0:
+                lo, X = mid, Xm
+            else:
+                hi = mid
+        return mid, om, Xm
+
+    def wind_off_modes(self, z0=None):
+        """Modes about the static equilibrium without air loads: ``(frequencies [Hz], modes, z)``, mass-normalised columns.
+
+        ``z0``: initial guess of the coordinates; a free hinge needs one below the horizontal (the tip hangs).
+        """
+        s, n = self.system, self.nz
+        y = np.zeros(2 * n)
+        if z0 is not None:
+            y[:n] = z0
+        y = analysis.equilibrium(s, y)
+        K_M = -analysis.constrained_jacobian(s, y)[n:, :n]  # M^-1 K
+        P = list(s.parameter_vector())
+        M, vel = s.compile([s.M, s.v])(y, P)
+        V = np.stack([s.compile([s.v])(np.concatenate([y[:n], e]), P)[0][:, 0] for e in np.eye(n)], axis=1)  # v = V z_dot
+        Mz = V.T @ M @ V
+        K = Mz @ K_M
+        import scipy.linalg as sla
+
+        w2, Phi = sla.eigh(0.5 * (K + K.T), Mz)
+        return np.sqrt(np.abs(w2)) / (2 * np.pi) * np.sign(w2), Phi, y[:n]
+
+    def set_modal_damping(self, zeta, z0=None):
+        """Structural damping of paper eq. 24, ``C_s = Phi_q^-T diag(2 zeta omega) Phi_q^-1`` about the wind-off equilibrium.
+
+        One mode is retained per beam coordinate: the modes dominated by hinge rotations are left out.  ``zeta``: scalar or one
+        value per retained mode.  Returns the wind-off frequencies of the retained modes.
+        """
+        f, Phi, _ = self.wind_off_modes(z0)
+        hinge = np.setdiff1d(np.arange(self.nz), self.iz)
+        keep = np.arange(self.nz)
+        if hinge.size:
+            s = self.system
+            share = np.abs(Phi[hinge]).max(0) / np.abs(Phi).max(0) / np.maximum(np.abs(f), 1e-6)
+            keep = np.sort(np.argsort(share)[: self.iz.size])
+        Pq = np.linalg.inv(Phi[np.ix_(self.iz, keep)])
+        self.C_s = Pq.T @ np.diag(2 * np.broadcast_to(zeta, keep.shape) * 2 * np.pi * np.abs(f[keep])) @ Pq
+        return f[keep]
+
+    # ------------------------------------------------------------------ MATLAB export
+    def export_matlab(self, base_dir, class_name, base_class=None):
+        """Export the multibody class (see ``SymbolicMultibodySystem.export_matlab``) and the aeroelastic functions:
+
+        ``get_dXdt(p, X, names, values)`` with one state per column and, optionally, parameter values per column (the calling
+        convention of continuation codes), its derivatives ``get_dFdX`` and ``get_dFdP``, and ``get_strip_loads(p, X)``.
+        """
+        p, s = self.p, self.system
+        for name, val, comment in (("C_s", self.C_s, "structural damping matrix on the beam coordinates"),
+                                   ("D_a", self.aero.D, "bound circulation to filament strength")):
+            setattr(p, name, ma.ModelMatrix(size=val.shape, string=name, comment=comment, value=val.tolist()))
+        try:
+            folder = s.export_matlab(base_dir, class_name, base_class)
+        finally:
+            del p.C_s, p.D_a
+        outs = {**self._structure, **self.aero.outputs}
+        idx = lambda a: "[" + " ".join(str(i + 1) for i in a) + "]"
+        rep = dict(N=self.aero.N, NZ=self.nz, NX=self.nX, IZ=idx(self.iz), IV=idx(self.iv), IMAGE=int(self.aero.image),
+                   INDUCED=int(self.aero.induced), OUT=",".join(outs))
+        files = {"get_aeroelastic_terms": s._octave("get_aeroelastic_terms", list(outs.items()), f"[{','.join(outs)}] = get_aeroelastic_terms(p,U)",
+                                                    "Structural matrices and strip kinematics, one page/column per column of U"),
+                 "get_aeroelastic_terms_dual": s._octave_dual("get_aeroelastic_terms_dual", list(outs.items()))}
+        for name, src in (("get_dXdt", MATLAB_DXDT), ("get_dFdX", MATLAB_DFDX), ("get_dFdP", MATLAB_DFDP), ("set_parameters", MATLAB_SET), ("get_strip_loads", MATLAB_LOADS), ("private/lifting_line", MATLAB_LL),
+                          ("downwash_matrix", MATLAB_W), ("private/constrained_solve", MATLAB_SOLVE), ("private/state_derivative", MATLAB_STATE)):
+            for k, v in rep.items():
+                src = src.replace(f"<{k}>", str(v))
+            files[name] = src
+        os.makedirs(os.path.join(folder, "private"), exist_ok=True)  # helpers without the class object as argument
+        for name, src in files.items():
+            with open(os.path.join(folder, f"{name}.m"), "w") as fh:
+                fh.write(src)
+        return folder
+
+
+MATLAB_LL = """function [F,Mo,xadot,alpha,aeff,w] = lifting_line(W,xa,vx,vz,V2,rate,c,ds,cn,rho,a,xea)
+\t%LIFTING_LINE Unsteady lifting line, <N> strips; one state per column (moyra.multibody.aero)
+\t%  W: normal velocity per unit bound circulation, see downwash_matrix
+\tN = <N>;  K = size(xa,2);
+\tm = [0.165 0.335];  n = [0.0455 0.3];
+\tx1 = xa(1:N,:);  x2 = xa(N+1:2*N,:);  G = xa(2*N+1:3*N,:);
+\tb = c/2;
+\tw = reshape(pagemtimes(W,reshape(G,N,1,K)),N,K);
+\talpha = atan(vz./vx) + w./vx;
+\tlag = (1 - V2./a.^2).*vx./b;
+\taeff = (1-sum(m))*alpha + lag.*(m(1)*n(1)*x1 + m(2)*n(2)*x2);
+\txadot = [alpha - lag.*n(1).*x1; alpha - lag.*n(2).*x2; cn.*vx.^2/2.*aeff - vx./(2*b).*G];
+\tred = b.*rate./vx;
+\tq = 0.5*rho.*V2.*c.*ds;
+\tF = q.*(cn.*aeff + pi*red);
+\tMo = -q.*c*pi/2.*red + (xea - 0.25).*c.*F;
+end
+"""
+
+MATLAB_W = """function W = downwash_matrix(p,ez,Pm,Pn,u)
+\t%DOWNWASH_MATRIX Normal velocity at the 1/4-chord midpoints per unit bound circulation, <N> x <N> x K
+\tN = <N>;  K = size(ez,3);
+\tif ~<INDUCED>
+\t\tW = zeros(N,N,K);
+\t\treturn
+\tend
+\tu3 = reshape(u,3,1,K);
+\tux = u3(1,:,:);  uy = u3(2,:,:);  uz = u3(3,:,:);
+\tex = ez(1,:,:);  ey = ez(2,:,:);  e3 = ez(3,:,:);
+\tcu = [ey.*uz - e3.*uy; e3.*ux - ex.*uz; ex.*uy - ey.*ux];  % e_z x u:  e_z.(u x r) = (e_z x u).r
+\tW = influence(Pn);
+\tif <IMAGE>
+\t\tW = W - influence(Pn.*[1;-1;1]);                      % mirror image at y = 0
+\tend
+\tW = pagemtimes(W,p.D_a).*ux;
+
+\tfunction A = influence(P)
+\t\tM = size(P,2);
+\t\tr = reshape(Pm,3,N,1,K) - reshape(P,3,1,M,K);
+\t\td = sqrt(sum(r.^2,1));
+\t\tA = sum(reshape(cu,3,N,1,K).*r,1)./(4*pi*d.*(d - sum(reshape(u3,3,1,1,K).*r,1)));
+\t\tA = reshape(A,N,M,K);
+\tend
+end
+"""
+
+MATLAB_DXDT = """function dX = get_dXdt(p,X,names,values)
+\t%GET_DXDT Aeroelastic state derivative; X = [z; zdot; x1; x2; Gamma], one state per column
+\t%  names, values (optional): scalar parameters that replace those of p, one row of values per name, one column per
+\t%  state.  An entry of names may be a cell array of names that share the value.
+\tif nargin > 2
+\t\tp = set_parameters(p,names,values);
+\tend
+\t[<OUT>] = get_aeroelastic_terms(p,X(1:2*<NZ>,:));
+\tdX = state_derivative(p,X,<OUT>);
+end
+"""
+
+MATLAB_STATE = """function dX = state_derivative(p,X,<OUT>)
+\t%STATE_DERIVATIVE Air loads, structural damping and constrained accelerations from the generated terms
+\tnz = <NZ>;  iz = <IZ>;  iv = <IV>;                       % beam coordinates in z and in the body velocities
+\tW = downwash_matrix(p,ez,Pm,Pn,u);
+\t[F,Mo,xadot] = lifting_line(W,X(2*nz+1:end,:),vx,vz,V2,rate,c,ds,cn,rho,a,xea);
+\tK = size(X,2);  nv = size(M,1);  N = <N>;
+\trhs = Q - f + reshape(pagemtimes(QF,reshape(F,N,1,K)) + pagemtimes(QM,reshape(Mo,N,1,K)),nv,K);
+\trhs(iv,:) = rhs(iv,:) - p.C_s*X(nz+iz,:);
+\tacc = constrained_solve(M,A,reshape(rhs,nv,1,K),reshape(b,[],1,K));
+\tdX = [X(nz+1:2*nz,:); reshape(pagemtimes(S,acc),nz,K) + s0; xadot];
+end
+"""
+
+MATLAB_SOLVE = """function acc = constrained_solve(M,A,F,b)
+\t%CONSTRAINED_SOLVE Udwadia-Kalaba accelerations: M*acc = F + constraint forces, A*acc = b (page by page)
+\t%  For independent rows R^-1 C^+ = M^-1 A' (A M^-1 A')^-1, with M = R'R and C = A R^-1.
+\tif size(A,1) == 0
+\t\tacc = pagemldivide(M,F);
+\t\treturn
+\tend
+\tn = size(F,2);
+\tY = pagemldivide(M,cat(2,F,pagetranspose(A)));
+\ta0 = Y(:,1:n,:);  MA = Y(:,n+1:end,:);
+\tacc = a0 + pagemtimes(MA,pagemldivide(pagemtimes(A,MA),b - pagemtimes(A,a0)));
+end
+"""
+
+MATLAB_SET = """function p = set_parameters(p,names,values)
+\t%SET_PARAMETERS Replace scalar parameters by the rows of values (see get_dXdt)
+\tfor i = 1:numel(names)
+\t\tfor name = cellstr(names{i})
+\t\t\tp.(name{1}) = values(i,:);
+\t\tend
+\tend
+end
+"""
+
+MATLAB_DFDX = """function J = get_dFdX(p,X,names,values)
+\t%GET_DFDX Exact Jacobian of get_dXdt with respect to X, one page per column of X
+\t%  Structural states: generated derivatives, carried through the remaining operations as complex steps.
+\t%  Aerodynamic states: F is linear in them, the derivative is assembled directly.
+\tif nargin < 3
+\t\tnames = {};  values = zeros(0,size(X,2));
+\tend
+\t[nX,K] = size(X);
+\tnz = <NZ>;  ns = 2*nz;  N = <N>;  h = 1e-30;
+\tJ = zeros(nX,nX,K);
+\tq = set_parameters(p,names,values);
+\t[<OUT>] = get_aeroelastic_terms_dual(q,X(1:ns,:));
+\tE = zeros(nX,ns);  E(1:ns,1:ns) = 1i*h*eye(ns);
+\tR = state_derivative(q,repelem(X,1,ns) + repmat(E,1,K),<OUT>);
+\tJ(:,1:ns,:) = reshape(imag(R)/h,nX,ns,K);
+\t[<OUT>] = get_aeroelastic_terms(q,X(1:ns,:)); %#ok<ASGLU>
+\tcol = @(v) reshape(v,N,1,K);                             % N x K -> column on every page
+\tcv = col(c);  vxp = col(vx);  b2 = cv/2;
+\tm = [0.165 0.335];  n = [0.0455 0.3];
+\tI = repmat(eye(N),1,1,K);  O = zeros(N,N,K);
+\tlag = (1 - col(V2)./reshape(a,1,1,K).^2).*vxp./b2;
+\tda = [O O downwash_matrix(q,ez,Pm,Pn,u)./vxp];           % d alpha / d(x1,x2,Gamma)
+\tde = (1-sum(m))*da + [m(1)*n(1)*lag.*I m(2)*n(2)*lag.*I O];
+\tdF = 0.5*reshape(rho,1,1,K).*col(V2).*cv.*col(ds).*col(cn).*de;
+\tdM = (reshape(xea,1,1,K) - 0.25).*cv.*dF;
+\tdQ = pagemtimes(QF,dF) + pagemtimes(QM,dM);
+\tJ(nz+1:ns,ns+1:end,:) = pagemtimes(S,constrained_solve(M,A,dQ,zeros(size(A,1),3*N,K)));
+\tJ(ns+1:end,ns+1:end,:) = [da - [n(1)*lag.*I O O]; da - [O n(2)*lag.*I O]; col(cn).*vxp.^2/2.*de - [O O vxp./cv.*I]];
+end
+"""
+
+MATLAB_DFDP = """function J = get_dFdP(p,X,names,values)
+\t%GET_DFDP Derivative of get_dXdt with respect to the parameters names (central differences), n x numel(names) x size(X,2)
+\tJ = zeros(size(X,1),numel(names),size(X,2));
+\tfor i = 1:numel(names)
+\t\th = 1e-5*max(1,abs(values(i,:)));
+\t\tvp = values;  vp(i,:) = vp(i,:) + h;
+\t\tvm = values;  vm(i,:) = vm(i,:) - h;
+\t\tJ(:,i,:) = (get_dXdt(p,X,names,vp) - get_dXdt(p,X,names,vm))./(2*h);
+\tend
+end
+"""
+
+MATLAB_LOADS = """function s = get_strip_loads(p,X)
+\t%GET_STRIP_LOADS Normal force, moment about the beam axis and angles of attack of the strips (one column per state)
+\t[<OUT>] = get_aeroelastic_terms(p,X(1:2*<NZ>,:)); %#ok<ASGLU>
+\tW = downwash_matrix(p,ez,Pm,Pn,u);
+\t[F,Mo,~,alpha,aeff,w] = lifting_line(W,X(2*<NZ>+1:end,:),vx,vz,V2,rate,c,ds,cn,rho,a,xea);
+\ts = struct('F',F,'M',Mo,'alpha',alpha,'alpha_eff',aeff,'w',w,'c',c,'ds',ds,'P',Pm);
+end
+"""
+
+
+# ====================================================================== models
+def wing_lifting_line(system, n_strips=10, image=True, induced=True, side=1):
+    """Lifting line of a single clamped wing ``bodies[0]`` along ``y``; chords ``c_root, c_tip``."""
+    p, wing = system.p, system.bodies[0]
+    c0, c1 = _symbol(p, "c_root", 1.0, "root chord"), _symbol(p, "c_tip", 1.0, "tip chord")
+    seg = Segment(wing, sp.eye(3), np.linspace(0, 1, n_strips + 1), _symbol(p, f"L_{wing.params}", 1.0), c0, c1)
+    return LiftingLine(system, [(side, [seg])], image=image, induced=induced)
+
+
+def ffwt_aeroelastic(n_wing=8, n_tip=4, induced=True, sides=("R",), **kw):
+    """:func:`ffwt_system` with minimal states and the lifting line; keyword arguments as there.
+
+    Additional parameters: chords ``c_root, c_hinge, c_tip`` (streamwise, linear in between), span ``L_f`` of the wingtip along its axis and
+    those of :class:`LiftingLine`.  One side: the wall/symmetry plane ``y = 0`` is modelled by images; two sides: both half wings
+    interact and may move independently.  The strips have equal widths on each segment.
+    """
+    s = ffwt_system(sides=sides, minimal=True, **kw)
+    p = s.p
+    cr, ch, ct = (_symbol(p, n, v, c) for n, v, c in (("c_root", 0.15, "root chord"), ("c_hinge", 0.12, "chord at the hinge"), ("c_tip", 0.1, "tip chord")))
+    Lf = _symbol(p, "L_f", 0.3, "wingtip length along its axis")
+    body = {b.name: b for b in s.bodies}
+    joint = {j.name: j for j in s.joints}
+    surfaces = []
+    for side in sides:
+        sgn = 1 if side == "R" else -1
+        flip = sp.eye(3) if sgn == 1 else sp.diag(-1, -1, 1)
+        hinge = joint[side] if joint[side].kind == "revolute" else None
+        surfaces.append((sgn, [
+            Segment(body[f"wing_{side}"], _Rz(sgn * p.Sweep_w) * flip, np.linspace(0, 1, n_wing + 1), p.L_w, cr, ch, hinge),
+            Segment(body[f"fwt_{side}"], _Rz(sgn * p.Sweep_f) * flip, np.linspace(0, 1, n_tip + 1), Lf, ch, ct)]))
+    return AeroelasticSystem(s, LiftingLine(s, surfaces, image=len(sides) == 1, induced=induced))

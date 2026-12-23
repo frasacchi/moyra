@@ -282,3 +282,20 @@ def test_beam_with_one_coordinate():
         qs = np.linalg.solve(b.stiffness_matrix(), 2 * np.pi * EI / L * BL)
         tip.append(np.linalg.norm(b.tip(qs)[0]))
     assert tip[0] > tip[1] > tip[2] and tip[2] < 2e-3 * L
+
+
+def test_hanging_cantilever_against_nbs_and_the_elastica():
+    """Example 1 of the tutorial of the NBS toolbox (Howcroft), and the elastica integrated from the clamp by shooting."""
+    from scipy.integrate import solve_ivp
+    from scipy.optimize import brentq
+
+    E, Gs, rho, Ix, Iz, J, L = 127e9, 4.670e10, 4430.0, 25 / 3 * 1e-9, 25 / 3 * 1e-7, 3.123e-8, 4.0
+    mu, g = rho * 0.1 * 0.01, 9.807
+    b = EulerChebyshevBeam(L, mu, (rho * Ix, rho * (Ix + Iz), rho * Iz), E * Ix, Gs * J, E * Iz, n_theta=8, n_psi=2, n_phi=2, n_s=24, n_g=16)
+    q = b.solve_static(lambda q: b.gravity_force(q, np.array([0, 0, -g])))
+    tip = b.tip(q[0] if isinstance(q, tuple) else q)[0]
+    assert np.linalg.norm(tip - [0, 3.782617413135147, -1.215085207173666]) < 1e-4  # printed in the tutorial
+    f = lambda s, y: [y[1], mu * g * (L - s) * np.cos(y[0]) / (E * Ix), np.cos(y[0]), np.sin(y[0])]
+    end = lambda k: solve_ivp(f, (0, L), [0, k, 0, 0], "DOP853", rtol=1e-12, atol=1e-13).y[:, -1]
+    y = end(brentq(lambda k: end(k)[1], -5, 0, xtol=1e-14))
+    assert np.allclose(tip, [0, y[2], y[3]], atol=1e-8)

@@ -508,6 +508,23 @@ $M_e$ is a moment at the end.  Two checks:
 \label{fig:arcs}
 \end{figure}
 
+\paragraph{Check against an independent code.}  The toolbox NBS (``nonlinear beam shapes'') of C.~Howcroft uses the same angles and shape functions.  Its tutorial (\code{Documented\_Examples\_update.pdf} in the folder \code{docs} of the repository) explains how to run it, with a
+cantilever as first example: $L=4$\,m, $EI_x=1058$\,N\,m$^2$, $\mu=4.43$\,kg/m, hanging under its own weight.  The mathematics is in the papers \cite{Howcroft2018,Howcroft2019}; read the first one after this lesson.
+\begin{center}\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+position of the tip [m] & along & down\\
+\midrule
+NBS, printed in the tutorial (8 shapes) & 3.78262 & 1.21509\\
+this lesson, 2 shapes & 3.78236 & 1.21536\\
+this lesson, 8 shapes & 3.782636 & 1.215010\\
+elastica $EI\,\theta''=\mu g\,(L-s)\cos\theta$, integrated numerically & 3.782636 & 1.215010\\
+linear beam theory & 4.00000 & 1.31361\\
+\bottomrule
+\end{tabular}
+\end{center}
+The difference of 0.08\,mm to NBS is the error of its integration with equally spaced points.  Set up and solve the elastica yourself: it is \eqref{eq:b-clamped} for one plane, at rest, before the shape functions are inserted.
+
 \paragraph{What is still approximate.}
 \begin{itemize}
 \item \emph{The shapes.}  A finite number of functions $B_i$ replaces the functions $\theta(s),\psi(s),\phi(s)$.  This error falls quickly with their number.

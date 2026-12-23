@@ -15,6 +15,7 @@ function out = coco_ffwt(steps, coco_dir)
 %   'div'    static divergence of the wing swept 20 deg forward, at zero angle of attack: real eigenvalue through zero (branch point),
 %            the deflected equilibria that start there, and the divergence speed against the sweep
 %   'gif'    films of the computed limit cycles, one per branch, in the folder results
+%   'cycles' stored limit cycles as time histories in results/coco_cycles.mat, for strip_study.py
 %   'motion' time integration started from an unstable limit cycle at the highest airspeed below 42 m/s: what replaces it
 %
 % The model is X' = F(X) with X = [beam coordinates; fold angle; their rates; aerodynamic states]: minimal states, hence no structural
@@ -78,6 +79,7 @@ for kind = {'check','motion'}
 	end
 end
 if any(strcmp(steps,'div')), out = divergence(fun,pnames,T,s,p); end
+if any(strcmp(steps,'cycles')), save_cycles(T); end
 if any(strcmp(steps,'gif')), film_cycles(fun,T,s.fold,p,names); end
 if any(strcmp(steps,'plot')), out = plot_results(aoa,s.fold,p,T,fun); end
 end
@@ -131,6 +133,20 @@ for i = branches
 		tk = t(k);  save(fullfile('results',[name '_motion.mat']),'tk','th');
 	end
 end
+end
+
+function save_cycles(T)
+c = struct('branch',{},'U',{},'period',{},'t',{},'X',{});
+for i = 1:9
+	name = sprintf('lco_%d',i);
+	if ~isfolder(fullfile('data',name)), continue, end
+	bd = coco_bd_read(name);
+	for lab = sort(unique([bd{2:end,strcmp(bd(1,:),'LAB')}]))
+		sol = po_read_solution('',name,lab);  c(end+1) = struct('branch',i,'U',sol.p(1),'period',sol.T,'t',sol.tbp(:)','X',T*sol.xbp'); %#ok<AGROW>
+	end
+end
+if ~isfolder('results'), mkdir('results'); end
+save(fullfile('results','coco_cycles.mat'),'c')
 end
 
 function film_cycles(fun,T,fold,p,names)

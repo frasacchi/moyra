@@ -102,6 +102,7 @@ Example: tunnel model of the paper, continued with COCO:
     coco_ffwt                                         % MATLAB, in Examples/coco_ffwt; steps 'ep','hopf','sweep','lco','plot','check','motion','div','gif'
     dlm_ffwt(5)                                       % MATLAB: same wing with the doublet lattice of tangle about the nonlinear equilibrium (flutter only);
                                                       % pressure=true: meshes, pressure maps and their difference
+    python Examples/coco_ffwt/strip_study.py         # flutter and limit cycles with 16 to 64 strips (after coco_ffwt({'cycles'}); 40 min, --plot: figure only)
     python Examples/coco_ffwt/animate_ffwt.py        # film of the wing with its strips from the disturbed equilibrium (moyra/multibody/visual.py)
 
 Tests: `tests/test_aeroelastic.py`; equations, checks and results: report, section "Aeroelastic model, stability and continuation".

@@ -1075,7 +1075,7 @@ depend on it: there the growth rate is a difference of nearly equal terms.  The 
 \item \textbf{Two flutter mechanisms}, as in the paper.  At $5^\circ$: 18.56--36.08\,m/s (2.2--3.2\,Hz, wingtip and first bending) and 30.66--35.42\,m/s (11.6--10.9\,Hz, in-plane and
 second bending).  The second one forms a narrow tongue between $2.7^\circ$ and $5.9^\circ$ that starts at 28.7\,m/s; in the paper it starts at 32\,m/s.
 The Hopf points of COCO agree with the eigenvalues of the Python model.
-\item \textbf{Low-frequency cycle} at $5^\circ$: supercritical, connects the two Hopf points, reaches fold angles from $-9^\circ$ to $36^\circ$ and is stable up to at least 28.5\,m/s; beyond, near the second mechanism, it
+\item \textbf{Low-frequency cycle} at $5^\circ$: supercritical, connects the two Hopf points (with 16 strips; with more there is no second one, Section~\ref{sec:strips}), reaches fold angles from $-9^\circ$ to $36^\circ$ and is stable up to at least 28.5\,m/s; beyond, near the second mechanism, it
 loses stability.  Its effective angles of attack stay below $4.6^\circ$.  Above 43.95\,m/s a second small cycle of 3.9\,Hz exists.
 \item \textbf{11\,Hz cycles}: subcritical at both ends, between 30.06 and 36.58\,m/s, all unstable (torus).  Time integration from the unstable cycle at 36.5\,m/s settles on a quasi-periodic
 motion with components at \textbf{3.0 and 11.0\,Hz}.
@@ -1090,6 +1090,36 @@ Check: from a state with $5\,\%$ changed amplitude, time integration returns to 
 \centering\includegraphics[width=\linewidth]{coco_ffwt.png}
 \caption{Continuation of the tunnel model (\code{coco\_ffwt.m}).  In these axes negative sweep is aft.  Dotted: unstable.}
 \label{fig:coco}
+\end{figure}
+
+\subsection{Sensitivity to the number of strips}
+\label{sec:strips}
+\code{Examples/coco\_ffwt/strip\_study.py} repeats the calculation at $5^\circ$ with 16, 32, 44 and 64 strips (Figure~\ref{fig:strips}).  Growth rates are eigenvalues about the equilibrium.  Limit cycles are periodic solutions of the implicit midpoint rule with 120 steps per period,
+found with Newton's method from the COCO cycles; stable and unstable cycles are found alike.  With 16 strips they reproduce COCO: fold angles $-9.45\dots35.95^\circ$ instead of $-9.44\dots35.94^\circ$ at 24.25\,m/s, largest multiplier 0.7633 instead of 0.7632.
+\begin{center}\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+strips & 16 & 32 & 44 & 64\\
+\midrule
+2--3\,Hz flutter, onset [m/s] & 18.60 & 18.58 & 18.65 & 18.80\\
+2--3\,Hz flutter, upper limit [m/s] & 36.1 & none below 44 & none below 44 & none below 44\\
+11\,Hz flutter [m/s] & 30.7--35.4 & 30.7--34.8 & 30.7--34.6 & 30.7--34.3\\
+cycle at 24.25\,m/s, fold angle [deg] & $-9.5$ to 36.0 & $-11.9$ to 38.2 & & $-11.6$ to 38.0\\
+cycle at 30.5\,m/s, fold angle [deg] & $-1.4$ to 27.3 & $-5.2$ to 30.9 & & $-5.1$ to 30.8\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+\item \textbf{Reliable with 16 strips}: both onsets, the frequencies, and the amplitude of the 2--3\,Hz cycle up to about 22\,m/s (within $2^\circ$).
+\item \textbf{Not reliable with 16 strips}: the upper limit of the 2--3\,Hz flutter.  It is an effect of the coarse strips and disappears with 32.  Above 22\,m/s the amplitude is $2$ to $5^\circ$ too small.
+\item \textbf{32 strips are enough for the 2--3\,Hz cycle}: from 24\,m/s on, 32 and 64 strips agree within $0.3^\circ$; below, where the amplitude rises steeply, within $3^\circ$.  Stability agrees at all airspeeds that were computed: stable up to 30.5\,m/s, unstable from 32.6\,m/s.
+\item \textbf{The 11\,Hz cycles are not converged}: at 33.3\,m/s the largest fold angle falls from $30.0^\circ$ over $26.8^\circ$ to $24.1^\circ$ with 16, 32, 64 strips.  From 35\,m/s on no cycle was found with 32 or 64 strips; this does not prove that there is none.
+\end{itemize}
+
+\begin{figure}[ht]
+\centering\includegraphics[width=0.95\linewidth]{strip_study.png}
+\caption{Influence of the number of strips on flutter and limit cycles at $5^\circ$ (\code{strip\_study.py}).}
+\label{fig:strips}
 \end{figure}
 
 \subsection{Static divergence and non-oscillatory modes}
@@ -1267,6 +1297,8 @@ D13 & \code{symbolic\_model.py}, \code{\_gen\_cxx} & uses the undefined names \c
 \bibitem{Chaudhary1} H.\ Chaudhary, S.\,K.\ Saha, \emph{Dynamics and Balancing of Multibody Systems}, Lecture Notes in Applied and Computational Mechanics 37, Springer, 2009.
 \bibitem{Billingsley} J.\ Billingsley, \emph{Essentials of Dynamics and Vibrations}, 2nd ed., Springer, 2025.
 \bibitem{UK92} F.\,E.\ Udwadia, R.\,E.\ Kalaba, A new perspective on constrained motion, \emph{Proc.\ R.\ Soc.\ Lond.\ A} 439, 407--410, 1992.
+\bibitem{Howcroft2018} C.\ Howcroft, R.\,G.\ Cook, S.\,A.\ Neild, M.\,H.\ Lowenberg, J.\,E.\ Cooper, E.\,B.\ Coetzee, On the geometrically exact low-order modelling of a flexible beam: formulation and numerical tests, \emph{Proc.\ R.\ Soc.\ A} 474, 2018, doi:10.1098/rspa.2018.0423.
+\bibitem{Howcroft2019} C.\ Howcroft, S.\,A.\ Neild, M.\,H.\ Lowenberg, J.\,E.\ Cooper, Efficient aeroelastic beam modelling and the selection of a structural shape basis, \emph{Int.\ J.\ Non-Linear Mech.} 112, 73--84, 2019.
 \bibitem{MBDynMan} MBDyn technical manual, \code{manual/tecman/*.tex}, local checkout \code{gitDev/mbdyn}; Wallrapp's stress-stiffening reference and the integrator papers are cited there.
 \bibitem{FENIAXdocs} FENIAX documentation (\code{theory\_intrinsic.md}, \code{multibody.md}, \code{multibody\_mbdyn.md}), local checkout \code{gitDev/FENIAX}; flared-hinge global-aerodynamics pattern after Cheng, Cea, Palacios (AIAA 2024-1441, 2025-0714) as cited there.
 \end{thebibliography}

@@ -472,23 +472,33 @@ class SymbolicBeam(SymbolicBody):
 class SymbolicJoint:
     """Velocity-level joint between an anchor of body ``A`` (``None``: ground) and an anchor of body ``B``.
 
-    kind : ``"spherical"`` (3 rows), ``"clamp"`` (6, paper eq. 39), ``"revolute"`` (5, paper eqs. 40-41).
+    kind : ``"spherical"`` (3 rows), ``"clamp"`` (6, paper eq. 39), ``"revolute"`` (5, paper eqs. 40-41), ``"support"`` (6 minus the number of
+        directions in ``free``): holds body ``B`` to the ground and leaves it free in some of the directions ``plunge`` (along ``z``), ``yaw``,
+        ``pitch`` and ``roll`` (rotations about ``z``, the turned ``y`` and the turned ``x`` axis, in this order; positive pitch is nose up).
     atA, atB : anchor section of a beam (``"tip"``/``"root"``; ignored for rigid bodies).
     offsetA, offsetB : anchor offsets in the section/body axes (massless link, paper eq. 42).
     R_rest : orientation of ``B`` relative to the anchor triad of ``A`` in the assembled, unfolded state (paper eq. 38).
     flare : hinge line ``E_A R_rest R_z(flare) e_x``; default: parameter ``Lambda``.
     spring : adds the moment ``-k_h (theta - theta0_h) - d_h theta_dot`` about the hinge line (parameters shared by all
-        joints with the same ``params`` suffix).
+        joints with the same ``params`` suffix).  Support: springs and dampers ``k_<direction>, d_<direction>``.
+    free : free directions of a support.  Each one has a constant generalised load ``Q_<direction>`` (zero by default), e.g. the pitching
+        moment of an elevator, which :meth:`~moyra.multibody.aero.AeroelasticSystem.trim` can find.
 
     The hinge angle is ``atan2`` of the relative orientation, in ``(-pi, pi]``, or a state of the system with minimal states.
     """
 
-    NROWS = dict(spherical=3, revolute=5, clamp=6)
+    NROWS = dict(spherical=3, revolute=5, clamp=6, support=6)
+    DIRECTIONS = ("plunge", "yaw", "pitch", "roll")
 
     def __init__(self, name, kind, A, B, atA="tip", atB="root", offsetA=(0, 0, 0), offsetB=(0, 0, 0), R_rest=None, flare=None,
-                 spring=False, params="h"):
+                 spring=False, params="h", free=()):
         if kind not in self.NROWS:
             raise ValueError(f"unknown joint kind {kind!r}")
+        if set(free) - set(self.DIRECTIONS) or (free and kind != "support") or (kind == "support" and A is not None):
+            raise ValueError("free: directions of a support, which holds a body to the ground: " + ", ".join(self.DIRECTIONS))
+        self.free = tuple(d for d in self.DIRECTIONS if d in free)
+        self.nrows = self.NROWS[kind] - len(self.free)
+        self.ncoord = 1 if kind == "revolute" else len(self.free)  # coordinates of the joint with minimal states
         self.name, self.kind, self.A, self.B = name, kind, A, B
         self.atA, self.atB, self.offsetA, self.offsetB = atA, atB, offsetA, offsetB
         self.R_rest = sp.eye(3) if R_rest is None else sp.Matrix(R_rest)
@@ -508,23 +518,111 @@ class SymbolicJoint:
         Rz = tape.let(sp.Matrix([[cl, -sl, 0], [sl, cl, 0], [0, 0, 1]]))
         return tape.let(a["E"] * tape.let(self.R_rest * Rz)), Rz
 
+    def _gimbal(self, tape, c):
+        """Coordinates of a support, their rates and what is needed to project on them (``c``: anchor of ``B``).
+
+        ``E_B = R_z(yaw) R_y(pitch) R_x(roll) R_rest``.  Row ``k`` of ``dual`` picks the rate of angle ``k`` (yaw, pitch, roll) from the angular velocity:
+        ``dual_k . axis_j = delta_kj``.  ``normals``: directions about which ``B`` cannot turn, and their time derivatives."""
+        let = tape.let
+        if self._angle is not None:
+            x, xd = (dict(zip(self.free, v)) for v in self._angle)
+            z, zd = x.pop("plunge", sp.S.Zero), xd.pop("plunge", sp.S.Zero)
+            ang = [x.get(k, sp.S.Zero) for k in self.DIRECTIONS[1:]]
+        else:
+            z, zd, D = c["p"][2] - self.offsetA[2], c["v"][2], let(c["E"] * self.R_rest.T)
+            ang = [let(sp.atan2(D[1, 0], D[0, 0])), let(sp.atan2(-D[2, 0], sp.sqrt(D[0, 0] ** 2 + D[1, 0] ** 2))), let(sp.atan2(D[2, 1], D[2, 2]))]
+            ang = [a if k in self.free else sp.S.Zero for k, a in zip(self.DIRECTIONS[1:], ang)]
+        cy, sy, cp, s_p = let(sp.cos(ang[0])), let(sp.sin(ang[0])), let(sp.cos(ang[1])), let(sp.sin(ang[1]))
+        F1 = sp.Matrix([[cy, -sy, 0], [sy, cy, 0], [0, 0, 1]])  # after yaw
+        F2 = let(F1 * sp.Matrix([[cp, 0, s_p], [0, 1, 0], [-s_p, 0, cp]]))  # after yaw and pitch
+        axes = [F1[:, 2], F1[:, 1], F2[:, 0]]
+        dual = [let(F2[:, 2] / cp), F2[:, 1], let(F2[:, 0] + F2[:, 2] * s_p / cp)]
+        if self._angle is not None:
+            rate = [xd.get(k, sp.S.Zero) for k in self.DIRECTIONS[1:]]
+        else:
+            rate = [let((dual[k].T * c["w"])[0]) if d in self.free else sp.S.Zero for k, d in enumerate(self.DIRECTIONS[1:])]
+        # angular velocities of the frames before and after pitch, and the derivatives of the axes
+        w1 = let(axes[0] * rate[0])
+        w2 = let(w1 + axes[1] * rate[1])
+        daxes = [ZERO3, let(w1.cross(axes[1])), let(w2.cross(axes[2]))]
+        turning = tuple(d for d in self.free if d != "plunge")
+        cols = {(): [(F1, 0), (F1, 1), (F1, 2)], ("yaw",): [(sp.eye(3), 0), (sp.eye(3), 1)], ("pitch",): [(F1, 0), (F1, 2)], ("roll",): [(F1, 1), (F1, 2)],
+                ("yaw", "pitch"): [(F1, 0)], ("yaw", "roll"): [(F1, 1)], ("pitch", "roll"): [(F2, 2)], ("yaw", "pitch", "roll"): []}[turning]
+        spin = {id(F1): w1, id(F2): w2}
+        normals = [(F[:, i], let(spin[id(F)].cross(F[:, i])) if id(F) in spin else ZERO3) for F, i in cols]
+        return dict(z=z, zd=zd, angles=ang, rates=rate, axes=axes, daxes=daxes, dual=dual, normals=normals, F2=F2)
+
     def place(self, tape, p, angle):
-        """Pose and twist of body ``B`` (attached at its frame) from those of ``A`` and the hinge angle ``(theta, theta_dot)``."""
+        """Pose and twist of body ``B`` (attached at its frame) from those of ``A`` and the coordinates of the joint and their rates, ``angle = (x, x_dot)``:
+        the hinge angle, or the vector of the free directions of a support."""
         let = tape.let
         a = self._anchor(tape, self.A, self.atA, self.offsetA)
+        v = a["v"]
         if self.kind == "clamp":
-            R, w = let(a["E"] * self.R_rest), a["w"]
+            R, w, r = let(a["E"] * self.R_rest), a["w"], a["p"]
+        elif self.kind == "support":
+            self._angle = angle or ((), ())
+            s = self._gimbal(tape, None)
+            c_, s_ = let(sp.cos(s["angles"][2])), let(sp.sin(s["angles"][2]))
+            R = let(let(s["F2"] * sp.Matrix([[1, 0, 0], [0, c_, -s_], [0, s_, c_]])) * self.R_rest)
+            w = let(sum((x * r_ for x, r_ in zip(s["axes"], s["rates"])), ZERO3))
+            r, v = a["p"] + sp.Matrix([0, 0, s["z"]]), sp.Matrix([0, 0, s["zd"]])
         else:
-            self._angle = angle
+            self._angle, r = angle, a["p"]
             HA, Rz = self._hinge(tape, p, a)
-            c, s = let(sp.cos(angle[0])), let(sp.sin(angle[0]))
+            c, s = let(sp.cos(angle[0][0])), let(sp.sin(angle[0][0]))
             R = let(let(HA * sp.Matrix([[1, 0, 0], [0, c, -s], [0, s, c]])) * Rz.T)
-            w = let(a["w"] + angle[1] * HA[:, 0])
+            w = let(a["w"] + angle[1][0] * HA[:, 0])
         d = let(R * sp.Matrix(list(self.offsetB)))
-        return dict(r=let(a["p"] - d), R=R, vr=let(a["v"] - w.cross(d)), w=w)
+        return dict(r=let(r - d), R=R, vr=let(v - w.cross(d)), w=w)
+
+    def _build_support(self, tape, p, alpha):
+        """Rows for the locked directions, and the loads of springs, dampers and constant forces along the free ones."""
+        let = tape.let
+        c = self._anchor(tape, self.B, self.atB, self.offsetB)
+        s = self._gimbal(tape, c)
+        rows, b = [], []
+        for i in range(3):
+            if i < 2 or "plunge" not in self.free:
+                rows.append(c["Jv"][i, :])
+                b.append(-c["dv"][i] - alpha * c["v"][i])
+        for n, dn in s["normals"]:
+            rows.append(n.T * c["Jw"])
+            b.append(-(n.T * c["dw"] + dn.T * c["w"] + alpha * n.T * c["w"])[0])
+        value = dict(zip(self.DIRECTIONS, [s["z"], *s["angles"]]))
+        rate = dict(zip(self.DIRECTIONS, [s["zd"], *s["rates"]]))
+        self.gap = sp.Matrix([c["p"][i] - self.offsetA[i] - (s["z"] if i == 2 and "plunge" in self.free else 0) for i in range(3)])
+        self.values, self.rates = [value[d] for d in self.free], [rate[d] for d in self.free]
+        # x_ddot = J v_dot + bias:  w_dot = sum(axis_k rate_dot_k + axis_dot_k rate_k)
+        dw = let(c["dw"] - sum((da * r for da, r in zip(s["daxes"], s["rates"])), ZERO3))
+        J, bias, load, moment = [], [], sp.S.Zero, ZERO3
+        self.U = sp.S.Zero
+        for d in self.free:
+            k = self.DIRECTIONS.index(d)
+            unit = "[N]" if k == 0 else "[N m]"
+            Q = _symbol(p, f"Q_{d}", 0.0, f"constant generalised load on the {d} of the support {unit}")
+            self.U -= Q * value[d]
+            if self.spring:
+                ks = _symbol(p, f"k_{d}", 0.0, f"{d} stiffness of the support")
+                self.U += ks * value[d] ** 2 / 2
+                Q = Q - ks * value[d] - _symbol(p, f"d_{d}", 0.0, f"{d} damping of the support") * rate[d]
+            if k == 0:
+                J.append(c["Jv"][2, :])
+                bias.append(c["dv"][2])
+                load = Q
+            else:
+                J.append(s["dual"][k - 1].T * c["Jw"])
+                bias.append((s["dual"][k - 1].T * dw)[0])
+                moment += Q * s["dual"][k - 1]  # does the work Q x_dot_k and none along the other angles
+        if self.free:
+            self.accel = (None, sp.Matrix.vstack(*J), sp.Matrix(bias))
+        QB = let(c["Jv"][2, :].T * load + c["Jw"].T * let(moment)) if self.free else None
+        return None, sp.Matrix.vstack(*rows), sp.Matrix(b), None, QB
 
     def build(self, tape, p, alpha):
         """Constraint blocks ``(A_A, A_B)``, right-hand side ``b`` and hinge moments ``(Q_A, Q_B)``."""
+        if self.kind == "support":
+            return self._build_support(tape, p, alpha)
         let = tape.let
         a = self._anchor(tape, self.A, self.atA, self.offsetA)
         c = self._anchor(tape, self.B, self.atB, self.offsetB)
@@ -550,13 +648,13 @@ class SymbolicJoint:
             b.append(-dn * wrel - n * dwrel - alpha * n * wrel)
             h = HA[:, 0]
             if self._angle is not None:
-                self.theta, self.theta_dot = self._angle
+                self.theta, self.theta_dot = (v[0] for v in self._angle)
             else:
                 n1B = let(c["E"] * Rz[:, 1])
                 self.theta = let(sp.atan2((HA[:, 2].T * n1B)[0], (HA[:, 1].T * n1B)[0]))
                 self.theta_dot = let((h.T * wrel)[0])
             # theta_ddot = h . (d w_B/dt - d w_A/dt), as h_dot is normal to the relative angular velocity
-            self.accel = (mul(-h.T, a["Jw"]), mul(h.T, c["Jw"]), (h.T * dwrel)[0])
+            self.accel = (mul(-h.T, a["Jw"]), mul(h.T, c["Jw"]), h.T * dwrel)
             if self.spring:
                 k = _symbol(p, f"k_{self.params}", 0.0, "hinge stiffness")
                 d = _symbol(p, f"d_{self.params}", 0.0, "hinge damping")
@@ -589,9 +687,10 @@ class SymbolicMultibodySystem:
         if minimal:
             self.coordinates, k = {}, 0
             for body in order:
-                if body.name in links and links[body.name].kind == "revolute":
-                    self.coordinates[links[body.name].name] = slice(k, k + 1)
-                    k += 1
+                if body.name in links and links[body.name].ncoord:
+                    joint = links[body.name]
+                    self.coordinates[joint.name] = slice(k, k + joint.ncoord)
+                    k += joint.ncoord
                 if body.nq:
                     self.coordinates[body.name] = slice(k, k + body.nq)
                     k += body.nq
@@ -616,8 +715,8 @@ class SymbolicMultibodySystem:
                 q, qd, rigid = x[k, :], v[k, :], None
                 if body.name in links:
                     joint = links[body.name]
-                    i = self.coordinates[joint.name].start if joint.kind == "revolute" else None
-                    rigid = joint.place(tape, p, None if i is None else (x[i], v[i]))
+                    i = self.coordinates.get(joint.name)
+                    rigid = joint.place(tape, p, None if i is None else (x[i, :], v[i, :]))
             else:
                 o = 0 if body.clamped else 6
                 xb, vb = x[s, :], v[s, :]
@@ -625,7 +724,7 @@ class SymbolicMultibodySystem:
             self.M[s, s], self.f[s, :], self.Q[s, :] = body.build(tape, p, rigid, q, qd, g)
             self.T += body.T
             self.U += body.U
-        self.nc = sum(j.NROWS[j.kind] for j in self.joints)
+        self.nc = sum(j.nrows for j in self.joints)
         self.A, self.b = sp.zeros(self.nc, n), sp.zeros(self.nc, 1)
         row = 0
         for joint in self.joints:
@@ -652,10 +751,10 @@ class SymbolicMultibodySystem:
                 if body.nq:
                     k, s = self.coordinates[body.name], self.slices[body.name]
                     self.S[k, slice(s.stop - body.nq, s.stop)] = sp.eye(body.nq)
-                if body.name in links and links[body.name].kind == "revolute":
+                if body.name in links and links[body.name].ncoord:
                     joint = links[body.name]
-                    i = self.coordinates[joint.name].start
-                    rA, rB, self.s0[i] = joint.accel
+                    i = self.coordinates[joint.name]
+                    rA, rB, self.s0[i, :] = joint.accel
                     self.S[i, self.slices[body.name]] = rB
                     if rA is not None:
                         self.S[i, self.slices[joint.A.name]] = rA
@@ -681,7 +780,7 @@ class SymbolicMultibodySystem:
             else:
                 raise ValueError(f"minimal states need every floating body as body B of a joint to a supported body: {[b.name for b in todo]}")
             if j.kind == "spherical" or (isinstance(j.B, SymbolicBeam) and j.atB != "root"):
-                raise NotImplementedError("minimal states: clamp and revolute joints at the frame of body B only")
+                raise NotImplementedError("minimal states: clamp, revolute and support joints at the frame of body B only")
             links[j.B.name] = j
             order.append(j.B)
             todo.remove(j.B)
@@ -719,6 +818,8 @@ class SymbolicMultibodySystem:
             if joint.kind == "revolute":
                 F[f"get_fold_{joint.name}"] = joint.theta
                 F[f"get_fold_dt_{joint.name}"] = joint.theta_dot
+            for d, x, xd in zip(joint.free, *((joint.values, joint.rates) if joint.free else ((), ()))):
+                F[f"get_{d}"], F[f"get_{d}_dt"] = x, xd
             F[f"get_gap_{joint.name}"] = joint.gap
         self.funcs = F
 
@@ -738,6 +839,13 @@ class SymbolicMultibodySystem:
         for k, val in values.items():
             obj = getattr(self.p, k)
             obj.value = [float(a) for a in np.ravel(val)] if isinstance(obj, ma.ModelVector) else float(val)
+
+    def index(self, name):
+        """Position of a coordinate among the minimal states: name of a hinge, or a free direction of the support (``"plunge"``, ``"pitch"``, ...)."""
+        for j in self.joints:
+            if name in j.free:
+                return self.coordinates[j.name].start + j.free.index(name)
+        return self.coordinates[name].start
 
     def set_distribution(self, beam, **functions):
         """Spanwise-varying properties of a ``distributed`` beam (given by name), e.g. ``rho=lambda xi: 2 - xi``.
@@ -999,6 +1107,9 @@ class SymbolicMultibodySystem:
         return "\n".join(code) + "\nend\n"
 
     def _octave_initial_state(self):
+        if self.minimal:
+            return (f"function U0 = get_U0(p) %#ok<INUSD>\n\t%GET_U0 Undeformed system at rest: the minimal states are zero for all parameters\n"
+                    f"\tU0 = zeros({2 * self.n},1);\nend\n")
         poses = self.assembled_poses()
         free = [b for b in self.bodies if not b.clamped]
         out = [(f"{v}{i}", e) for i, b in enumerate(free) for v, e in zip("rR", poses[b.name])]
@@ -1092,7 +1203,7 @@ def _Rz(angle):
 
 
 def ffwt_system(n_theta=4, n_psi=2, n_phi=2, n_s=12, sides=("R",), clamped=True, spring=True, offset=False, verbose=False,
-                minimal=False, locked=False, distributed=False, cg=False, masses=None):
+                minimal=False, locked=False, distributed=False, cg=False, masses=None, support=None, support_spring=False):
     """Flexible wing(s) with a rigid folding wingtip on a flared hinge, with adjustable wing and wingtip sweep.
 
     World axes: ``x`` along the freestream direction, ``y`` towards the right wing tip, ``z`` normal to the wing.  The left wing
@@ -1115,7 +1226,11 @@ def ffwt_system(n_theta=4, n_psi=2, n_phi=2, n_s=12, sides=("R",), clamped=True,
     Geometric parameters need no new generation, but a new assembled state: ``initial_state()`` / ``get_U0(p)``.  With
     ``minimal=True`` (states: beam coordinates and fold angle) every state is assembled.
 
-    ``locked``: hinge locked at zero fold.  ``distributed, cg, masses``: see :class:`SymbolicBeam`; chordwise offsets are positive along
+    ``support``: the wings are clamped to a rigid fuselage (``m_b, X_b, I_b``, about the point where the wing axes meet) that is free in the given
+    directions, e.g. ``("plunge", "pitch")`` or additionally ``"roll", "yaw"``; ``()`` holds it.  ``Aoa`` is then the setting angle of the wing on the fuselage.
+    ``support_spring``: springs and dampers along the free directions, see :class:`SymbolicJoint`.  ``None``: no fuselage, wings fixed to the ground.
+
+    ``locked``: hinge locked at zero fold, ``True`` or the locked sides, e.g. ``("L",)``.  ``distributed, cg, masses``: see :class:`SymbolicBeam`; chordwise offsets are positive along
     ``+x`` for the right wing.
     """
     bodies, joints = [], []
@@ -1126,20 +1241,29 @@ def ffwt_system(n_theta=4, n_psi=2, n_phi=2, n_s=12, sides=("R",), clamped=True,
     ca, sa = sp.cos(aoa), sp.sin(aoa)
     pitch = sp.Matrix([[ca, 0, sa], [0, 1, 0], [-sa, 0, ca]])
     Xh = ma.ModelVector(value=[0, 0, 0], length=3, string="X_h", comment="hinge point relative to the wing tip section")
+    if support is not None:
+        if len(sides) == 1 and {"roll", "yaw"} & set(support):
+            raise ValueError("a single half wing stands for symmetric motion: roll and yaw need sides=('R', 'L')")
+        fuselage = SymbolicRigidBody("fuselage", params="b")
+        bodies.append(fuselage)
+        joints.append(SymbolicJoint("support", "support", None, fuselage, free=support, spring=support_spring))
+    is_locked = lambda s: locked if isinstance(locked, bool) else s in locked
     for s in sides:
         right = s == "R"
         sgn = 1 if right else -1
         R0 = pitch * _Rz(sgn * Sw) * (sp.eye(3) if right else sp.diag(-1, -1, 1))  # left wing: mirrored sweep, turned by pi about z
         mirror = (sgn, 1, 1)
-        wing = SymbolicBeam(f"wing_{s}", n_theta, n_psi, n_phi, n_s=n_s, clamped=clamped, R0=R0, mirror=not right,
+        wing = SymbolicBeam(f"wing_{s}", n_theta, n_psi, n_phi, n_s=n_s, clamped=clamped and support is None, R0=R0, mirror=not right,
                             distributed=distributed, cg=cg, masses=masses)
         tip = SymbolicRigidBody(f"fwt_{s}", mirror=mirror)
         bodies += [wing, tip]
-        if not clamped:
+        if support is not None:
+            joints.append(SymbolicJoint(f"root_{s}", "clamp", fuselage, wing, atB="root", R_rest=R0))
+        elif not clamped:
             joints.append(SymbolicJoint(f"root_{s}", "clamp", None, wing, atB="root", R_rest=R0))
         off = tuple(mirror[i] * Xh[i] for i in range(3)) if offset else (0, 0, 0)
         # relative to the wing the tip is turned by Sweep_f - Sweep_w, relative to the tip the hinge line by Lambda - Sweep_f
-        joints.append(SymbolicJoint(s, "clamp" if locked else "revolute", wing, tip, offsetA=off, R_rest=_Rz(sgn * (Sf - Sw)), flare=sgn * (lam - Sf), spring=spring))
+        joints.append(SymbolicJoint(s, "clamp" if is_locked(s) else "revolute", wing, tip, offsetA=off, R_rest=_Rz(sgn * (Sf - Sw)), flare=sgn * (lam - Sf), spring=spring))
     system = SymbolicMultibodySystem(bodies, joints, verbose=verbose, minimal=minimal)
     system.p.Lambda, system.p.Sweep_w, system.p.Sweep_f, system.p.Aoa = lam, Sw, Sf, aoa
     if offset:

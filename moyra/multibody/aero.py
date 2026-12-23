@@ -380,14 +380,14 @@ class AeroelasticSystem:
         h = 1e-30
         return self.rhs(X[:, None] + 1j * h * np.eye(X.size), **over).imag / h
 
-    def scaling(self, z0=None):
+    def scaling(self, z0=None, weightless=None):
         """Matrix ``T`` of the well-scaled states ``Y``, ``X = T Y``, for continuation codes.
 
         ``z`` and ``z_dot`` are expressed in the wind-off modes, the rates divided by the modal frequencies, and the aerodynamic states are
         divided by their steady values per radian at the current airspeed.  The Jacobian in ``Y`` is of
         the order of the highest frequency instead of its square, which matters for equations with ``J^2`` (Hopf curves).
         """
-        f, Phi, _ = self.wind_off_modes(z0)
+        f, Phi, _ = self.wind_off_modes(z0, weightless)
         n = self.nz
         T = np.eye(self.nX)
         T[:n, :n] = Phi
@@ -399,7 +399,61 @@ class AeroelasticSystem:
         return T
 
     # ------------------------------------------------------------------ analyses
+    def _free(self):
+        """Free directions of the support (empty without one)."""
+        return next((j.free for j in self.system.joints if j.kind == "support"), ())
+
+    def trim(self, X0=None, controls=None, pin=None, tol=1e-9, maxit=60, max_step=0.3, **over):
+        """Steady state of an aircraft on a free support: ``(X, {control: value})``.
+
+        The motion does not depend on the height, nor on other directions that nothing holds: ``F(X) = 0`` alone has no isolated solution.  Every such coordinate is
+        pinned to a value, and one load or parameter takes its place among the unknowns of Newton's method.
+
+        pin : ``{coordinate: value}``, see ``SymbolicMultibodySystem.index``.  Default: all free directions but the pitch, at zero.
+        controls : as many scalar parameters.  Default: ``Q_<direction>`` of all free directions but the plunge.  The pitch angle then makes the lift
+            equal to the weight, and ``Q_pitch``, the moment of an elevator, makes the pitching moment zero.
+        """
+        free = self._free()
+        if controls is None or pin is None:
+            if not {"plunge", "pitch"} <= set(free):
+                raise ValueError("trim: pass pin and controls unless plunge and pitch are both free")
+        pin = {d: 0.0 for d in free if d != "pitch"} if pin is None else dict(pin)
+        controls = [f"Q_{d}" for d in free if d != "plunge"] if controls is None else list(controls)
+        if len(pin) != len(controls):
+            raise ValueError("trim: as many controls as pinned coordinates are needed")
+        X = np.zeros(self.nX) if X0 is None else np.array(X0, dtype=float)
+        X[self.nz : 2 * self.nz] = 0.0
+        for name, value in pin.items():
+            X[self.system.index(name)] = value
+        c = {k: float(over.pop(k, getattr(self.p, k).value)) for k in controls}
+        cols, h = [self.system.index(k) for k in pin], 1e-30
+        for _ in range(maxit):
+            r = self.rhs(X, **c, **over)
+            if np.abs(r).max() < tol:
+                return X, c
+            J = self.jacobian(X, **c, **over)
+            for i, k in zip(cols, controls):
+                J[:, i] = self.rhs(X[:, None] + 0j, **{**c, k: np.array([c[k] + 1j * h])}, **over)[:, 0].imag / h
+            d = np.linalg.solve(J, -r)
+            s = min(1.0, max_step / max(np.abs(np.delete(d[: self.nz], cols)).max(initial=0.0), 1e-300))
+            for i, k in zip(cols, controls):
+                c[k] += s * d[i]
+            small = np.abs(d).max() < 1e-10 * max(1.0, np.abs(X).max())  # see equilibrium
+            d[cols] = 0.0
+            X = X + s * d
+            if small:
+                return X, c
+        raise RuntimeError(f"trim: no convergence in {maxit} iterations (residual {np.abs(r).max():.2e})")
+
+    def _steady(self, X, trim, **over):
+        """Equilibrium, or trimmed state if ``trim`` is ``True`` or a dictionary of arguments: ``(X, parameters)``."""
+        if trim is False:
+            return self.equilibrium(X, **over), over
+        X, c = self.trim(X, **({} if trim is True else trim), **over)
+        return X, {**over, **c}
+
     def equilibrium(self, X0=None, tol=1e-9, maxit=60, max_step=0.3, **over):
+        """Static equilibrium by Newton's method: residual below ``tol``, or corrections below 1e-10 of the state (the round-off of stiff models can exceed ``tol``)."""
         X = np.zeros(self.nX) if X0 is None else np.array(X0, dtype=float)
         X[self.nz : 2 * self.nz] = 0.0
         for _ in range(maxit):
@@ -408,24 +462,28 @@ class AeroelasticSystem:
                 return X
             dX = np.linalg.solve(self.jacobian(X, **over), -r)
             X = X + dX * min(1.0, max_step / max(np.abs(dX[: self.nz]).max(), 1e-300))
+            if np.abs(dX).max() < 1e-10 * max(1.0, np.abs(X).max()):
+                return X
         raise RuntimeError(f"equilibrium: no convergence in {maxit} iterations (residual {np.abs(r).max():.2e})")
 
-    def stability(self, name, values, X0=None, **over):
-        """Equilibria and eigenvalues for the ``values`` of the parameter ``name``: arrays ``(nv, nX)`` and ``(nv, nX)``."""
+    def stability(self, name, values, X0=None, trim=False, **over):
+        """Equilibria and eigenvalues for the ``values`` of the parameter ``name``: arrays ``(nv, nX)`` and ``(nv, nX)``.
+
+        ``trim``: ``True`` or a dictionary of arguments of :meth:`trim` for an aircraft on a free support.  Its eigenvalues contain a zero for the height."""
         Xs, lam, X = [], [], X0
         for v in values:
-            X = self.equilibrium(X, **{name: v}, **over)
+            X, par = self._steady(X, trim, **{name: v}, **over)
             Xs.append(X)
-            lam.append(np.linalg.eigvals(self.jacobian(X, **{name: v}, **over)))
+            lam.append(np.linalg.eigvals(self.jacobian(X, **par)))
         return np.array(Xs), np.array(lam)
 
-    def hopf(self, name, lo, hi, X0=None, tol=1e-7, **over):
+    def hopf(self, name, lo, hi, X0=None, tol=1e-7, trim=False, **over):
         """Bisection for the value of ``name`` between ``lo`` (stable) and ``hi`` (unstable) with an imaginary pair; returns
-        ``(value, omega, X)``."""
+        ``(value, omega, X)``.  ``trim``: see :meth:`stability`."""
 
         def growth(v, X):
-            X = self.equilibrium(X, **{name: v}, **over)
-            lam = np.linalg.eigvals(self.jacobian(X, **{name: v}, **over))
+            X, par = self._steady(X, trim, **{name: v}, **over)
+            lam = np.linalg.eigvals(self.jacobian(X, **par))
             lam = lam[np.abs(lam.imag) > 1e-3]
             i = np.argmax(lam.real)
             return lam[i].real, abs(lam[i].imag), X
@@ -442,20 +500,34 @@ class AeroelasticSystem:
                 hi = mid
         return mid, om, Xm
 
-    def wind_off_modes(self, z0=None):
+    def wind_off_modes(self, z0=None, weightless=None):
         """Modes about the static equilibrium without air loads: ``(frequencies [Hz], modes, z)``, mass-normalised columns.
 
         ``z0``: initial guess of the coordinates; a free hinge needs one below the horizontal (the tip hangs).
+        ``weightless``: modes about ``z0`` itself (default: undeformed) without gravity and constant loads.  Default for an aircraft on a free support, which has no
+        static equilibrium without air: it falls.  Free directions and free hinges then have the frequency zero.
         """
         s, n = self.system, self.nz
         y = np.zeros(2 * n)
         if z0 is not None:
             y[:n] = z0
-        y = analysis.equilibrium(s, y)
+        if bool(self._free()) if weightless is None else weightless:
+            loads = ["g"] + [f"Q_{d}" for d in self._free()]
+            old = {k: getattr(s.p, k).value for k in loads}
+            s.set_values(**dict.fromkeys(loads, 0.0))
+            try:
+                return self._modes(y)
+            finally:
+                s.set_values(**old)
+        return self._modes(analysis.equilibrium(s, y))
+
+    def _modes(self, y):
+        s, n = self.system, self.nz
         K_M = -analysis.constrained_jacobian(s, y)[n:, :n]  # M^-1 K
         P = list(s.parameter_vector())
-        M, vel = s.compile([s.M, s.v])(y, P)
-        V = np.stack([s.compile([s.v])(np.concatenate([y[:n], e]), P)[0][:, 0] for e in np.eye(n)], axis=1)  # v = V z_dot
+        velocity = s.compile([s.v])
+        M = s.compile([s.M])(y, P)[0]
+        V = np.stack([velocity(np.concatenate([y[:n], e]), P)[0][:, 0] for e in np.eye(n)], axis=1)  # v = V z_dot
         Mz = V.T @ M @ V
         K = Mz @ K_M
         import scipy.linalg as sla
@@ -463,13 +535,13 @@ class AeroelasticSystem:
         w2, Phi = sla.eigh(0.5 * (K + K.T), Mz)
         return np.sqrt(np.abs(w2)) / (2 * np.pi) * np.sign(w2), Phi, y[:n]
 
-    def set_modal_damping(self, zeta, z0=None):
+    def set_modal_damping(self, zeta, z0=None, weightless=None):
         """Structural damping of paper eq. 24, ``C_s = Phi_q^-T diag(2 zeta omega) Phi_q^-1`` about the wind-off equilibrium.
 
-        One mode is retained per beam coordinate: the modes dominated by hinge rotations are left out.  ``zeta``: scalar or one
-        value per retained mode.  Returns the wind-off frequencies of the retained modes.
+        One mode is retained per beam coordinate: the modes dominated by hinge rotations or by the motion of the support are left out.  ``zeta``: scalar or one
+        value per retained mode.  ``z0, weightless``: see :meth:`wind_off_modes`.  Returns the wind-off frequencies of the retained modes.
         """
-        f, Phi, _ = self.wind_off_modes(z0)
+        f, Phi, _ = self.wind_off_modes(z0, weightless)
         hinge = np.setdiff1d(np.arange(self.nz), self.iz)
         keep = np.arange(self.nz)
         if hinge.size:

@@ -1,0 +1,6 @@
+@*/
+compiled/
+data/
+results/
+*.png
+*.mat

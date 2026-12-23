@@ -266,7 +266,7 @@ class AeroelasticSystem:
         self.C_s = np.zeros((self.iz.size, self.iz.size))
         self._structure = dict(M=system.M, f=system.f, Q=system.Q, A=system.A, b=system.b, S=system.S, s0=system.s0)
         self._names = list(self._structure) + list(aero.outputs)
-        self._fun, self._mesh = {}, None
+        self._fun, self._mesh, self._energy, self._velocity = {}, None, None, {}
 
     def set_values(self, **values):
         self.system.set_values(**values)
@@ -292,8 +292,10 @@ class AeroelasticSystem:
             k = dict(zip(self._names, self._fun[False](X[: 2 * self.nz], P)))
         return {n: (v[:, :, 0] if n not in ("M", "A", "S", "QF", "QM", "ez", "Pm", "Pn") else v) for n, v in k.items()}
 
-    def rhs(self, X, **over):
-        """``F(X)`` for one state or for ``K`` states in columns; ``over``: parameter values, scalars or one per column."""
+    def rhs(self, X, work=False, **over):
+        """``F(X)`` for one state or for ``K`` states in columns; ``over``: parameter values, scalars or one per column.
+
+        ``work``: append two rows, the power of the air loads and of the structural damping (see :meth:`power`)."""
         X = np.asarray(X)
         single = X.ndim == 1
         X = X[:, None] if single else X
@@ -304,6 +306,9 @@ class AeroelasticSystem:
         Q[:, self.iv] -= zd[:, self.iz] @ self.C_s.T
         acc = _uk_batch(k["M"], Q, k["A"], k["b"])
         out = np.concatenate([zd, np.einsum("kij,kj->ki", k["S"], acc) + k["s0"], xa_dot], axis=1).T
+        if work:
+            air, damping = self._power(X, k, F, Mo, over)
+            out = np.vstack([out, air.sum(0), damping])
         return out[:, 0] if single else out
 
     def loads(self, X, **over):
@@ -312,6 +317,39 @@ class AeroelasticSystem:
         k = self.terms(X, **over)
         F, Mo, _, extra = lifting_line(k, X[2 * self.nz :].T, self.aero.D, self.aero.image, self.aero.induced)
         return dict(F=F[0], M=Mo[0], y=k["Pm"][0, 1], c=k["c"][0], ds=k["ds"][0], **{n: v[0] for n, v in extra.items()})
+
+    def energy(self, X, **over):
+        """Kinetic and potential energy (strain, weight, hinge springs) of the structure, ``(2, K)`` for states in columns, ``(2,)`` for one."""
+        if self._energy is None:
+            self._energy = self.system.compile([self.system.T, self.system.U], vectorised=True)
+        X = np.asarray(X)
+        E = np.array([e[:, 0, 0] for e in self._energy(X[: 2 * self.nz].reshape(2 * self.nz, -1), self._parameters(over))])
+        return E[:, 0] if X.ndim == 1 else E
+
+    def power(self, X, **over):
+        """Power of the air loads on every strip, ``(N, K)``, and of the structural damping, ``(K,)``; without ``K`` for one state.
+
+        Joints do no work, so the energy balance ``d/dt sum(energy) = sum(air) + damping`` holds along every motion if the hinge has no damper.
+        """
+        X = np.asarray(X)
+        Y = X.reshape(self.nX, -1)
+        k = self.terms(Y, **over)
+        F, Mo, _, _ = lifting_line(k, Y[2 * self.nz :].T, self.aero.D, self.aero.image, self.aero.induced)
+        air, damping = self._power(Y, k, F, Mo, over)
+        return (air[:, 0], damping[0]) if X.ndim == 1 else (air, damping)
+
+    def _power(self, X, k, F, Mo, over):
+        P = self._parameters(over)
+        scalar = X.shape[1] == 1 and not np.iscomplexobj(X) and all(np.ndim(v) == 0 for v in over.values())
+        if scalar not in self._velocity:
+            self._velocity[scalar] = self.system.compile([self.system.v], vectorised=not scalar)
+        if scalar:
+            v = self._velocity[True](X[: 2 * self.nz, 0], [float(p) for p in P])[0].T
+        else:
+            v = self._velocity[False](X[: 2 * self.nz], P)[0][:, :, 0]
+        air = (F * np.einsum("ki,kij->kj", v, k["QF"]) + Mo * np.einsum("ki,kij->kj", v, k["QM"])).T
+        qd = X[self.nz : 2 * self.nz][self.iz]
+        return air, -np.einsum("ik,ij,jk->k", qd, self.C_s, qd)
 
     def mesh(self, X, **over):
         """Strip boundaries for plots: leading edge ``LE``, trailing edge ``TE``, beam axis ``EA`` and origins ``QC`` of the trailing

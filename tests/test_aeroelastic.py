@@ -178,6 +178,27 @@ def test_two_half_wings_equal_one_with_its_image_and_loads_do_the_right_work():
     assert np.allclose(v @ k["QM"][0], k["rate"][0], atol=1e-12)
 
 
+def test_energy_balance_of_the_wing():
+    """The energy changes by the work of the air loads and of the structural damping and by nothing else."""
+    ae = ffwt_aeroelastic(3, 2, n_theta=2, n_psi=1, n_phi=1, n_s=6, cg=True, offset=True)
+    ae.set_values(L_w=1.0, EIx_w=10, GJ_w=20, EIz_w=30, Xcg_w=(0.02, 0, 0), m_f=0.3, X_f=(0.02, 0.15, 0.01), I_f=(2e-3, 1e-3, 3e-3, 1e-4, 0, 0),
+                  X_h=(0.01, 0.03, 0.0), Lambda=-0.4, Sweep_w=0.3, Sweep_f=-0.2, Aoa=0.1, k_h=0.2, U_inf=15)
+    ae.set_modal_damping(0.02)
+    rng = np.random.default_rng(4)
+    X = rng.normal(size=(ae.nX, 5)) * np.r_[np.full(ae.nz, 0.2), np.full(ae.nz, 1.0), np.full(ae.nX - 2 * ae.nz, 0.05)][:, None]
+    rate = ae.energy(X + 1e-30j * ae.rhs(X)).sum(0).imag / 1e-30
+    air, damping = ae.power(X)
+    assert air.shape == (5, 5) and np.all(damping < 0) and np.abs(air.sum(0)).min() > 1e-3
+    assert np.allclose(rate, air.sum(0) + damping, rtol=1e-9, atol=1e-10)
+    assert np.allclose(ae.energy(X[:, 0]), ae.energy(X)[:, 0]) and np.allclose(ae.power(X[:, 0])[0], air[:, 0])
+    # without air and damping the energy stays constant during the motion
+    ae.set_values(rho_inf=0.0)
+    ae.C_s = 0 * ae.C_s
+    Y = ae.simulate(X[:, 0], np.linspace(0, 0.3, 4), rtol=1e-7, atol=1e-9)
+    T, U = ae.energy(Y)
+    assert np.ptp(T) > 0.01 and np.ptp(T + U) < 1e-6 * np.ptp(T)
+
+
 def test_goland_wing_flutter():
     """Strip theory: flutter of the Goland wing against an independent assumed-modes model with the same sectional aerodynamics."""
     span, c, m, Iea, EI, GJt, xea, xcg, rho = 6.096, 1.8288, 35.71, 8.64, 9.77e6, 0.987e6, 0.33, 0.43, 1.225

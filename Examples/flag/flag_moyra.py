@@ -61,7 +61,7 @@ class FlexibleFlag:
     def simulate(self, t, omega=OMEGA0, **options):
         """Explicit integration for spherical corners.  Fixed corners excite the very fast twist oscillations of the thin rods: implicit
         method, whose larger tolerance changes the corners by less than 1 um."""
-        opt = dict(method="Radau", rtol=1e-3, atol=1e-5) if self.corners == "fixed" else dict(method="RK45", rtol=1e-6, atol=1e-8)
+        opt = dict(method="Radau", rtol=1e-3, atol=1e-5) if self.corners == "fixed" else dict(method="DOP853", rtol=1e-8, atol=1e-10)
         sol = solve_ivp(self.system.rhs, (t[0], t[-1]), self.initial_state(omega), t_eval=t, **{**opt, **options})
         self.evaluations = sol.nfev
         return sol.y

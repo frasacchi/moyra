@@ -184,6 +184,25 @@ def test_flexible_flag_agrees_with_the_chain(corners, n, tol):
     assert gap < 1e-7 and turn < 1e-7
 
 
+def test_joints_stay_exact_at_fast_rotation():
+    """``A_dot u`` with legs spinning like skipping ropes (300 rad/s occur in the motion of the flag).  An error here opens the joints and changes the
+    energy, however small the tolerance of the integrator is."""
+    flag, rng = FlexibleFlag(2), np.random.default_rng(7)
+    s = flag.system
+    for spin in (3.0, 300.0):
+        xs, th, us = s.split(flag.initial_state())
+        for x, u in zip(xs[1:], us[1:]):
+            x[7:] = 0.4 * rng.normal(size=x.size - 7)
+            u[3:] = spin * rng.normal(size=u.size - 3)
+        xs, th, us = s.split(s.project_velocities(s.pack(xs, th, us)))
+        x, u, x_dot = np.concatenate(xs), np.concatenate(us), np.concatenate([b.xdot(p, v) for b, p, v in zip(s.bodies, xs, us)])
+        h = 2e-3 / np.abs(x_dot).max()
+        rate = [s.constraint_matrix(s.split(np.r_[x + k * h * x_dot, u])[0]) @ u for k in (1, -1, 2, -2, 3, -3, 4, -4)]
+        d = [rate[k] - rate[k + 1] for k in (0, 2, 4, 6)]
+        exact = (4 / 5 * d[0] - 1 / 5 * d[1] + 4 / 105 * d[2] - 1 / 280 * d[3]) / h  # eighth order
+        assert np.abs(s._constraint_rate(x, x_dot, u) - exact).max() < 1e-10 * np.abs(exact).max()
+
+
 # ---------------------------------------------------------------------- the geometrically exact beam, derived in the guide
 RX, RY, RZ = (lambda a, e=e: Rotation.from_rotvec(a * np.eye(3)[e]).as_matrix() for e in range(3))
 

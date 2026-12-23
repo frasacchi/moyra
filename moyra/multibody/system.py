@@ -123,16 +123,28 @@ class MultibodySystem:
         u = np.concatenate(us)
         A = self.constraint_matrix(xs)
         if A.shape[0]:
-            eps = 1e-6
-            xp = np.concatenate(xs) + eps * x_dot
-            xm = np.concatenate(xs) - eps * x_dot
-            split = lambda v: [v[self.ox[i] : self.ox[i + 1]] for i in range(len(self.bodies))]
-            Adot_u = (self.constraint_matrix(split(xp)) - self.constraint_matrix(split(xm))) @ u / (2 * eps)
-            b_rhs = -Adot_u - self.alpha * (A @ u)
+            b_rhs = -self._constraint_rate(np.concatenate(xs), x_dot, u) - self.alpha * (A @ u)
         else:
             b_rhs = np.zeros(0)
         u_dot, _ = udwadia_kalaba(M, Q - f, A, b_rhs)
         return np.concatenate([x_dot, th_dot, u_dot])
+
+    def _constraint_rate(self, x, x_dot, u):
+        """``A_dot u``: fourth-order differences of ``A u`` along the motion.
+
+        The time step follows the speed, so that no state changes by more than 3e-4.  A fixed step is too coarse for fast rotations: the joints then
+        open slowly and their forces do work, which tighter integration tolerances cannot remove.
+        """
+        speed = np.abs(x_dot).max()
+        if speed == 0.0:
+            return np.zeros(sum(j.nrows for j in self.joints))
+        h = 3e-4 / speed
+
+        def rate(c):
+            v = x + c * h * x_dot
+            return self.constraint_matrix([v[self.ox[i] : self.ox[i + 1]] for i in range(len(self.bodies))]) @ u
+
+        return (8 * (rate(1) - rate(-1)) - (rate(2) - rate(-2))) / (12 * h)
 
     # ------------------------------------------------------------------ helpers
     def project_velocities(self, y):

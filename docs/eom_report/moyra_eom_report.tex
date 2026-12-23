@@ -928,6 +928,10 @@ $23.8^\circ$ while the bodies were at $-12.3^\circ$ with the axes $6.4^\circ$ ap
 result is $18.87^\circ$ in both, and the numeric and symbolic systems agree to $10^{-7}$.  Time histories were not affected.
 \item \textbf{Linearisation.} The Jacobian of the full state has defective zero eigenvalues (constraint-violating directions) that finite differences scatter to
 $\pm2\times10^{-3}$.  \code{analysis.constrained\_jacobian} linearises in the $2(n-\operatorname{rank}A)$ minimal states and has none; use it for stability.
+\item \textbf{Joint accelerations at fast rotation.} The numeric system (\code{moyra/multibody/system.py}) computes $\dot A u$ by differences along the motion.  The fixed time step of $10^{-6}$\,s was too coarse for fast
+rotations: at 370\,rad/s, which the thin legs of the flag reach (Section~\ref{sec:g10}), $\dot Au$ was wrong by $4\times10^{-3}$\,m/s$^2$.  The joints opened by $5\,\mu$m in 0.65\,s, their forces did work, and the energy drifted by up to $3\times10^{-5}$\,J in 1.5\,s,
+independently of the integration tolerance.  The differences are now of fourth order with a step that follows the speed; the error is $2\times10^{-7}$\,m/s$^2$, and the energy error falls with the tolerance.  The generated symbolic systems have an exact $\dot Au$ and were not affected.
+Found by the energy check.
 \item \textbf{\code{lambdify} patch.} Expressions given as strings or dictionaries were evaluated to something else; they now bypass the patch.
 \end{itemize}
 
@@ -1023,6 +1027,7 @@ generated MATLAB class vs Python: $F$, $\partial F/\partial X$, strip mesh & $10
 strip mesh: straight edges, hinge line at the flare angle and unmoved by the fold angle & $10^{-12}$\\
 quarter-chord points on one line, control points midway between the filaments up to the hinge line & $10^{-12}$\\
 time integration from a small disturbance vs $e^{\lambda t}$ of the unstable mode & $10^{-2}$ of the disturbance\\
+rate of change of the energy vs power of air loads and damping, random states (Section~\ref{sec:energy}) & $10^{-9}$ relative\\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -1145,6 +1150,47 @@ cycle at 30.5\,m/s, fold angle [deg] & $-1.4$ to 27.3 & $-5.2$ to 30.9 & & $-5.1
 \centering\includegraphics[width=0.95\linewidth]{strip_study.png}
 \caption{Influence of the number of strips on flutter and limit cycles at $5^\circ$ (\code{strip\_study.py}).}
 \label{fig:strips}
+\end{figure}
+
+\subsection{Energy balance}
+\label{sec:energy}
+Is the total energy constant?  Without air and damping it must be.  With air it must not: flutter takes energy from the flow.  Then the change of the energy must be the work that is done on the wing,
+\begin{equation}
+E=T+U,\qquad E(t)-E(0)=\int_0^t\Bigl(\sum_j\bigl(F_j\,v_{n,j}+M_j\,\omega_{y,j}\bigr)-\dot q\T C_s\,\dot q\Bigr)\,\dd t ,
+\label{eq:energybalance}
+\end{equation}
+with $U$ the strain and weight energy, $F_j,M_j$ normal force and moment of strip $j$ at the beam axis, $v_{n,j},\omega_{y,j}$ the velocity of the axis along the normal and the pitch rate of the section.  Hinge and clamp do no work, so they do not appear.  $E$ follows from the state alone, the
+work from the loads; an error in the inertia terms, the joint forces or the projection of the air loads would show up as a difference.
+\begin{incode}
+\code{ae.energy(X)} returns $T$ and $U$, \code{ae.power(X)} the power of the air on every strip and of the damping; \code{ae.rhs(X, work=True)} appends both sums, so that the work is integrated along with the motion.  \code{Examples/coco\_ffwt/energy\_check.py} runs the cases below.
+\end{incode}
+\begin{center}\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+ & & & & \multicolumn{2}{c}{largest error of \eqref{eq:energybalance} [J]}\\
+motion & $\max T$ [J] & $W_{\rm air}$ [J] & $W_{\rm damping}$ [J] & tolerance $10^{-4}$ & $10^{-6}$\\
+\midrule
+wind switched off, no damping, 1\,s & 0.656 & 0 & 0 & $5\cdot10^{-8}$ & $3\cdot10^{-10}$\\
+wind switched off, with damping, 1\,s & 0.641 & 0 & $-0.0405$ & $4\cdot10^{-8}$ & $4\cdot10^{-10}$\\
+flutter, 21\,m/s, $8^\circ$, 2.5\,s & 0.031 & $+0.1632$ & $-0.0014$ & $2\cdot10^{-6}$ & $3\cdot10^{-8}$\\
+flutter, 35\,m/s, $5^\circ$, 0.6\,s & 0.198 & $-0.1293$ & $-0.0973$ & $2\cdot10^{-7}$ & $8\cdot10^{-10}$\\
+divergence, 34\,m/s, 1.5\,s & 0.125 & $+7.3660$ & $-0.0111$ & $2\cdot10^{-6}$ & $5\cdot10^{-10}$\\
+\bottomrule
+\end{tabular}
+\end{center}
+The divergence case has $20^\circ$ forward sweep and $0^\circ$ angle of attack.  The first row answers the question: the energy stays constant while up to 0.66\,J change between kinetic and potential energy.  In all rows the error falls by a factor of 90 to 5000 when the tolerance falls by 100.  (The work at the end depends on the phase of the
+oscillation at that moment; the balance holds at every instant.)
+
+\paragraph{Limit cycles of COCO.}  After one period the wing is back in the same state, so the work of the air and that of the damping must cancel.  They do, for all 35 stored cycles, although these were computed by another program (collocation in MATLAB with the generated class): the sum of
+both is at most $1.5\times10^{-6}$\,J, with energies that vary by up to 0.55\,J within the period.  The balance during the period holds to $3\times10^{-5}$\,J.
+
+\paragraph{Where the wing takes the energy} (Figure~\ref{fig:energy}, right).  In the 2.5\,Hz cycle the inner half of the wingtip takes energy from the air and its outer half gives nearly all of it back.  In the 11\,Hz cycle the inner wing takes energy up to about $80\,\%$ of its span, and the strips on both sides of the hinge
+return most of it.  In both cases the sum, 2.0 and 74.8\,mJ per period, is small compared with the contributions of single strips; it is exactly what the structural damping dissipates.  The amplitude of the cycle is therefore sensitive to the damping and to the strip loads, in line with Section~\ref{sec:strips}.
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{energy_check.png}
+\caption{Energy of the tunnel wing.  Left: kinetic and potential energy exchange, the sum is constant.  Middle: with air the energy (black) follows the work done on the wing (light blue).  Right: work of the air on every strip in one period of two limit cycles, 16 strips.}
+\label{fig:energy}
 \end{figure}
 
 \subsection{Static divergence and non-oscillatory modes}

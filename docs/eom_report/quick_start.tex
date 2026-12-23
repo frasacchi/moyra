@@ -590,7 +590,7 @@ pull you back.  Projection means opening your eyes after each step and stepping 
 
 \paragraph{Drift.}  Only $\ddot g=0$ is enforced.  An error $\epsilon$ in $\ddot g$ grows like $\epsilon t$ in the velocity and $\frac12\epsilon t^2$ in the position \Wo{5.261}: the joints open slowly.  Three remedies:
 \begin{itemize}
-\item small tolerances and short times (used for the flag; the gaps stay below $10^{-7}$\,m);
+\item small tolerances and short times (used for the flag; with a tolerance of $10^{-8}$ the gaps stay below $2\cdot10^{-8}$\,m for 0.65\,s);
 \item Baumgarte \cite{Baumgarte}: replace $\ddot g=0$ by $\ddot g+2\alpha\dot g+\alpha^2g=0$, that is $b\to b-2\alpha\,Gv-\alpha^2g$ \Wo{5.262};
 \item projection back onto $g=0$ and $Gv=0$ after a step \Wo{5.264}.
 \end{itemize}
@@ -603,6 +603,9 @@ pull you back.  Projection means opening your eyes after each step and stepping 
 \item limits: very stiff legs must give the rigid result, one body the known pendulum;
 \item convergence with the number of shapes, against an \emph{independent} model.  Energy conservation alone does not show that the model is the right one.
 \end{enumerate}
+The second half of check~1 matters.  The energy of the flag of Lesson~10 drifted by $3\cdot10^{-5}$\,J in 1.5\,s, less than a thousandth of its kinetic energy, which looks harmless.  But a smaller tolerance did not help, so it could not be the integration.  The cause was the term $b=-\dot Gv$, computed with a time step that was
+too coarse for legs that whirl like skipping ropes at 370\,rad/s.  The joints opened by micrometres, and a joint that opens under load does work.  With the correct $b$ the error falls with the tolerance.
+
 An example for the last point: the first version of the flag in Lesson~10, then hung directly from A, used the wrong angle family for bending in the plane of the flag.  It conserved energy to $10^{-9}$\,J and kept all joints closed, but it was wrong by 9\,mm after 0.3\,s.  Check 3 found
 the error.
 
@@ -784,7 +787,7 @@ distance [mm] & 0.09 & 0.06 & 0.01 & 0.67 & 0.15 & 0.04\\
 \bottomrule
 \end{tabular}
 \end{center}
-The energy changes by less than $10^{-9}$\,J (kinetic energy 0.08\,J).  All versions fall alike for half a second.  Then the arm has passed its lowest point and pulls the frame straight.  With spherical corners the flag collapses to a line and the legs store the energy of the jerk; corner C comes
+All versions fall alike for half a second.  Then the arm has passed its lowest point and pulls the frame straight.  With spherical corners the flag collapses to a line and the legs store the energy of the jerk; corner C comes
 back to $-0.40$\,m only.  With fixed corners the frame keeps its area, bends into an S shape and swings back like one body, to $-0.19$\,m.  The motion is sensitive to small changes, so compare models over short times only.
 
 \begin{figure}[ht]
@@ -792,6 +795,29 @@ back to $-0.40$\,m only.  With fixed corners the frame keeps its area, bends int
 \caption{Flag at the end of a pendulum arm (thick).  Top: four instants with spherical and with fixed corners.  Bottom left: height of corner C.  Bottom right: distance between the exact beams and the chain.  Films: \code{python flag\_from\_scratch.py -{}-film}, with
 \code{-{}-corners fixed} for the second version.}
 \label{fig:flag}
+\end{figure}
+
+\paragraph{Is the energy constant?} (Figure~\ref{fig:flagenergy})  Up to 82\,mJ move between height, speed and bending.  The sum changes only by the error of the time integration.  Largest change in J during the whole motion of 1.5\,s, spherical corners unless stated:
+\begin{center}\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+relative tolerance & $10^{-6}$ & $10^{-8}$ & $10^{-10}$\\
+\midrule
+chain (Lesson 9), 8 segments per leg & $2\cdot10^{-8}$ & $1\cdot10^{-10}$ & $1\cdot10^{-12}$\\
+chain, fixed corners & $7\cdot10^{-10}$ & $9\cdot10^{-13}$ & $9\cdot10^{-14}$\\
+exact beams, $n=3$ & $6\cdot10^{-5}$ & $3\cdot10^{-9}$ & \\
+\bottomrule
+\end{tabular}
+\end{center}
+The exact beams need the smaller tolerance once the frame has collapsed and the legs whirl, after about 0.5\,s; until then $10^{-6}$ is enough ($2\cdot10^{-9}$\,J).  \code{flag\_moyra.py} uses $10^{-8}$.  With fixed corners they were followed for 0.2\,s only ($4\cdot10^{-10}$\,J).
+\begin{incode}
+\code{python flag\_energy.py} repeats the check, \code{-{}-long} includes the 1.5\,s of the exact beams.
+\end{incode}
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{flag_energy.png}
+\caption{Energy of the flag.  Left and middle: chain with spherical and fixed corners; the sum (black) stays constant.  Right: change of the sum, which falls with the tolerance of the integration.}
+\label{fig:flagenergy}
 \end{figure}
 
 \paragraph{What is missing for a real flag.}  Cloth between the legs, air loads, and contact when legs touch.  Air loads enter as $f$ in \eqref{eq:g-flag} or as $\int J_t\T f\,\dd s$ in \eqref{eq:g-FFR}; that is what Section~\ref{sec:aero} does for a wing.

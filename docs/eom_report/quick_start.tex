@@ -1,5 +1,13 @@
 % Quick start guide, included by moyra_eom_report.tex
 \newenvironment{yourturn}{\par\medskip\begin{list}{}{\leftmargin=1.2em\rightmargin=1.2em\topsep=0pt}\item[]\textbf{Close the book.}\ }{\end{list}\medskip}
+% Everyday picture: text, textbook figure (file in textbook/, made by textbook_figures.py; left out if missing), credit
+\newcommand{\everyday}[3]{\par\medskip\noindent
+\fcolorbox{gray!50}{yellow!7}{\begin{minipage}{\dimexpr\linewidth-2\fboxsep-2\fboxrule}
+\IfFileExists{textbook/#2.png}{%
+\begin{minipage}[c]{0.61\linewidth}\setlength{\parskip}{3pt}\textbf{Everyday picture.}\ #1\end{minipage}\hfill
+\begin{minipage}[c]{0.36\linewidth}\centering\includegraphics[width=\linewidth,height=4.6cm,keepaspectratio]{textbook/#2.png}\\[1pt]{\scriptsize #3}\end{minipage}}%
+{\setlength{\parskip}{3pt}\textbf{Everyday picture.}\ #1}\end{minipage}}\par\medskip}
+\newcommand{\bookfigure}[4]{\IfFileExists{textbook/#1.png}{\begin{center}\includegraphics[width=#2\linewidth]{textbook/#1.png}\\[1pt]{\small #3\ {\scriptsize (#4)}}\end{center}}{}}
 \newcommand{\Wo}[1]{[W~#1]}
 \newcommand{\Sh}[1]{[S~#1]}
 \newcommand{\Ch}[1]{[C~#1]}
@@ -9,8 +17,8 @@
 \section{Quick start guide: multibody dynamics from first principles}
 \label{sec:guide}
 
-This section is a course, not a report.  It starts from Newton's laws for a particle and ends with a flag: a frame of four \emph{flexible} legs, joined by spherical
-joints at its four corners, that swings from one corner like a pendulum.  Every equation on the way is short enough to be derived with pencil and paper.
+This section is a course, not a report.  It starts from Newton's laws for a particle and ends with a flag at the end of a pendulum
+arm: a frame of four \emph{flexible} legs, once with spherical joints at its four corners and once with corners that are rigidly connected.  Every equation on the way is short enough to be derived with pencil and paper.
 
 \paragraph{How to use it.}  Read one lesson, close it, and derive the result named under ``Close the book'' on an empty page.  Go on only when it works.  The same
 pendulum returns in several lessons, so that you can see what each method changes and what it does not.  Solutions of the exercises are in Section~\ref{sec:guide-solutions}.
@@ -29,14 +37,18 @@ The formulas and hand calculations of this section are checked by \code{tests/te
 4 & why constraint forces are $G\T\lambda$ & 5.1--5.5 & 3.1--3.3 & & 2.6\\
 5 & four equivalent equations of motion & 5.6, 5.8 & 3.4 & 2.1, 2.5 & \\
 6 & joints, loops, counting & 9.1--9.4, 11.1 & 1.6, 5.4 & 3.1, 3.2, 3.6 & 9.1, 9.2\\
-7 & equations of a flexible body & & 1.5, ch.~5--7 & & ch.~11, 12\\
+7 & equations of a flexible body & & 1.5, ch.~5, 6 & & ch.~11, 12\\
+ & \quad continued: the geometrically exact beam & 3.4, 3.5 & ch.~7 & & \\
 8 & time integration without drift & 5.9 & 5.9, 5.12 & & 6.5, 11.10\\
-9 & the flag with constant matrices & & & 2.4 (point masses) & \\
+9 & the flag with points and lengths & & & 2.4 (point masses) & \\
 10 & the flag with exact beams & & 5.5, 5.9 & & \\
 \bottomrule
 \end{tabularx}
 \end{center}
 Start with B for the picture, use W for the logic of Lessons 2 to 6 (its notation is the cleanest) and S for Lesson 7.  C is the source for projection methods and closed loops.
+
+\paragraph{Pictures.}  The yellow boxes give an everyday picture of each lesson.  An analogy helps to remember an equation; it does not prove it.  The figures in them are taken from the books and carry their numbers there.  They are copyrighted by the
+publishers and reproduced here for private study only: do not pass this PDF on with them.  Without the image files the guide compiles without these figures.
 
 \paragraph{Dictionary.}  The books use different letters for the same thing.
 \begin{center}\small
@@ -57,6 +69,10 @@ $\tilde a$ or $\sk a$ is the matrix of the cross product, $\tilde a\,b=a\times b
 % ------------------------------------------------------------------------------------------------------------------------------
 \subsection{Lesson 1: Newton's laws and what follows by adding}
 \label{sec:g1}
+\everyday{Two skaters stand on the ice and push each other away.  However hard they push, the point midway between them (for equal masses) stays where it is: internal forces cancel in pairs.  That is \eqref{eq:g-lin}.  For the same reason you cannot
+speed up a train by pushing against the wall of the carriage from inside.
+
+Angular momentum: if the push between the skaters did \emph{not} act along the line joining them, they would start to spin about each other from nothing.  Nobody has ever seen this; the strong form of law III forbids it.}{W4_2}{A system of bodies and one mass element.  W, Fig.~4.2}
 Newton's \emph{Principia} \cite{Newton} starts from three axioms.  In modern words, for a particle of mass $m$ observed from an inertial frame:
 \begin{enumerate}[label=\Roman*.]
 \item without force the velocity stays constant;
@@ -94,6 +110,14 @@ Note the pattern.  The direction in which the mass \emph{can} move gives the mot
 % ------------------------------------------------------------------------------------------------------------------------------
 \subsection{Lesson 2: Moving frames}
 \label{sec:g2}
+\everyday{You stand on a children's roundabout.  Each term of \eqref{eq:g-acc} is something you feel:
+$a_0$: the roundabout is on a lorry that brakes;
+$\dot\omega\times\rho$: somebody pushes the roundabout faster, and you are left behind;
+$\omega\times(\omega\times\rho)$: you must hold on, or you slide outwards;
+$2\,\omega\times\rho'$: you walk straight towards the rim and are pushed sideways, because the floor further out moves faster;
+$\rho''$: you start to walk.
+
+The transport theorem is a passenger who drops a ticket in a moving bus: the speed of the ticket seen from the street is its speed in the bus plus the speed of the bus at that place.}{W3_3}{One vector, seen from a fixed and from a turning frame.  W, Fig.~3.3}
 A body carries a frame with origin $r_0$ and axes $e_1,e_2,e_3$.  Put the axes as columns into $R=[e_1\ e_2\ e_3]$.  A vector with body components $\xi$ has the space components $R\xi$.
 
 \paragraph{Angular velocity is a consequence of orthogonality.}  Differentiate $RR\T=1$: $\dot RR\T+(\dot RR\T)\T=0$.  So $\dot RR\T$ is skew-symmetric and has only three independent entries.  Call the vector $\omega$:
@@ -127,6 +151,12 @@ body and angles for the small number of rotations inside a beam.
 % ------------------------------------------------------------------------------------------------------------------------------
 \subsection{Lesson 3: The rigid body}
 \label{sec:g3}
+\everyday{Throw your phone (over a bed) so that it spins about its middle axis, the one parallel to the short side of the screen.  It also turns over sideways, although no moment acts once it has left your hand.  This is the term $\omega\times I\omega$ in Euler's equation: the angular
+momentum stays fixed in space, the body does not.
+
+A figure skater who pulls the arms in turns faster: $L=I\omega$ is constant, and $I$ becomes smaller.  A rigid body cannot do this, a flexible one can (Lesson~7).
+
+The rod below: put a coin on the free end of a hinged ruler and let it fall.  The ruler runs away from under the coin.}{S1_10}{Reference point $R^i$ plus a constant arm $u^i$.  S, Fig.~1.10}
 A rigid body is a set of particles with constant $\xi$.  Insert $v=v_0+\omega\times\rho$ into the sums of Lesson~1 and replace sums by $\int\dd m$.  Three integrals appear, and no others:
 \begin{equation}
 m=\int\dd m,\qquad m\,c=\int\rho\,\dd m,\qquad I_0=\int\tilde\rho\T\tilde\rho\,\dd m=\int\big(|\rho|^2\,1-\rho\rho\T\big)\dd m. \label{eq:g-inertia}
@@ -155,6 +185,10 @@ $\frac{mL^2}{3}\ddot\theta=mg\frac L2$, so $\ddot\theta=\frac{3g}{2L}$ and the f
 % ------------------------------------------------------------------------------------------------------------------------------
 \subsection{Lesson 4: Constraints and the one additional principle}
 \label{sec:g4}
+\everyday{A train on rails.  The rails decide \emph{where} the train goes, engine and gravity decide \emph{when}.  The rows of $G$ are the directions the rails block, the column of $J$ is the direction of the track.  The rail pushes only at right angles to the track, so it can never
+speed the train up or slow it down: no power on allowed velocities.  How hard it pushes is not known in advance; it pushes exactly as much as needed.  That unknown number is $\lambda$.
+
+An escalator is a \emph{moving} constraint.  Its steps push at right angles to themselves and still lift you: real work, but no \emph{virtual} work, because virtual velocities are taken with the escalator stopped.}{W5_9}{Load on a crane: motion along $J$, force $f^r$ in the plane of the normals $n_1,n_2$.  W, Fig.~5.9}
 Collect the positions of all particles (or bodies) in $r$, the masses in $M$, the known forces in $f$ and the unknown constraint forces in $f^r$: $Ma=f+f^r$.  There are more unknowns than equations.
 
 \paragraph{Two ways to describe a constraint} \Wo{Table 5.2}.
@@ -194,6 +228,13 @@ One number per constraint equation: now there are as many equations as unknowns 
 % ------------------------------------------------------------------------------------------------------------------------------
 \subsection{Lesson 5: Four roads to the equations of motion}
 \label{sec:g5}
+\everyday{A dog on a lead.  The dog wants to run with $a_f$; the lead allows only some accelerations.
+\textbf{A} asks for the dog \emph{and} the pull of the lead.
+\textbf{B} describes the dog only by its angle around the post; the pull drops out.
+\textbf{C} is the accountant: never looks at a force, only at the energy bill.
+\textbf{D} says: the dog does what is allowed and closest to what it wanted.  ``Closest'' is weighted with the mass, because it costs more to turn a heavy dog than a light one.
+
+Four descriptions, one dog: the motion is the same.}{none}{}
 The starting point is always the same: $Ma=f+G\T\lambda$ and $Ga=b$.
 
 \paragraph{Road A, multipliers (Lagrange's first kind).}  Solve for both unknowns \Wo{5.84}, \Sh{3.72}:
@@ -260,6 +301,10 @@ D & as A, also with redundant constraints & a pseudo-inverse in every step, drif
 % ------------------------------------------------------------------------------------------------------------------------------
 \subsection{Lesson 6: Joints, loops and counting}
 \label{sec:g6}
+\everyday{Your arm is a multibody system.  The shoulder is a spherical joint: it holds the \emph{point}, not the direction.  The elbow is nearly a revolute joint.  A plaster cast is a clamp.  The legs of the flag with spherical corners are held together like links of a chain; with fixed corners
+like a picture frame.
+
+Redundant constraints are a table with four legs.  Three legs decide how the table stands.  The fourth one adds nothing to the motion, and nobody can say from statics alone how much it carries.  That is what a rank deficient $G$ means: the motion is known, the $\lambda$ are not.}{W9_10}{Coinciding points of two bodies.  W, Fig.~9.10}
 \paragraph{Spherical joint.}  Point $c_i$ of body $i$ coincides with point $c_j$ of body $j$; the bodies may turn freely against each other.  Differentiate $r_j+c_j-r_i-c_i=0$ twice with \eqref{eq:g-vel} and \eqref{eq:g-acc}
 \Wo{9.17--9.22}:
 \begin{align}
@@ -276,16 +321,33 @@ f=6n-\sum_{i=1}^{n_G}(6-f_i)=\sum_if_i-6\,(n_G-n) \label{eq:g-gruebler}
 \end{equation}
 degrees of freedom, if all constraints are independent; $n_G-n$ is the number of closed loops \Wo{9.8, 9.9}.  Always compare with the rank of $G$.
 
-\paragraph{The flag with rigid legs.}  Four legs, four corner joints and one joint that holds corner A: $n=4$, $n_G=5$, $f_i=3$.  So $f=24-15=9$, with one closed loop.  Four of the nine are uninteresting: each leg can spin about its own axis
-without moving anything else.  The same happens to the coupler of the RSSR mechanism \Ch{\S3.6}, \Wo{\S9.3.1}.  Five remain: the frame can turn about A (3), shear like a parallelogram (1) and fold out of its plane (1).
+\paragraph{Closed loops.}  A chain of bodies that returns to its start is closed by the last joint.  One can cut this joint, describe the open chain with road B and add the cut joint as constraint with multipliers.
+\bookfigure{W11_1}{0.62}{Cutting a loop: the cut joint becomes a constraint between two free ends.}{W, Fig.~11.1}
+\bookfigure{C3_3}{0.5}{The same for a four-bar linkage: the multipliers $\lambda_1,\lambda_2$ are the force in the cut joint, with opposite signs on both sides.}{C, Fig.~3.3}
+Roads A and D need no cut: every joint is a constraint.  This is how the flag is treated in Lesson~10.
 
-\begin{yourturn}Derive $b$ in \eqref{eq:g-sph}.  \emph{Exercise 5:} the leg D--A is now a fixed pole.  How many degrees of freedom has the flag?  Count once with \eqref{eq:g-gruebler} and once with points and lengths.
+\paragraph{The flag with rigid legs, spherical corners.}  Five bodies: the arm and four legs.  Six spherical joints: the pivot O, the end A of the arm, four corners.  So $f=30-18=12$, with one closed loop.  Five of the twelve are uninteresting: each rod
+can spin about its own axis without moving anything else.  The same happens to the coupler of the RSSR mechanism \Ch{\S3.6}, \Wo{\S9.3.1}.  Seven remain: the arm can point in any direction (2), the flag can turn about A (3), shear like a parallelogram (1) and fold
+out of its plane (1).
+
+\paragraph{The flag with rigid legs, fixed corners.}  Now the corners are clamps: $30-(2\cdot3+4\cdot6)=0$.  But a rigid frame on an arm obviously moves!  The count is wrong because the constraints are not independent: three clamps already make the
+four legs one rigid body, and the fourth clamp repeats six statements that are true anyway.  The rank of $G$ is 24, not 30, and $f=30-24=6$: arm (2), its spin (1), frame about A (3).  If the legs can deform, the fourth clamp is no longer automatic, and all 30 rows are independent.
+
+\begin{yourturn}Derive $b$ in \eqref{eq:g-sph}.  \emph{Exercise 5:} the pivot O is now a revolute joint with its axis normal to the flag.  How many degrees of freedom has the flag with rigid legs and spherical corners?  Count once with \eqref{eq:g-gruebler} and once with points and lengths.
 \end{yourturn}
 
 % ------------------------------------------------------------------------------------------------------------------------------
 \subsection{Lesson 7: Flexible bodies}
 \label{sec:g7}
-\paragraph{Idea.}  Give the body a frame that moves with it and describe the deformation \emph{relative to this frame} by a few shape functions.  This is the floating frame of reference \Sh{\S5.1}.  For a particle at $\rho$ in body components,
+\everyday{You film a fishing rod from a rocking boat.  With the camera fixed to the boat you see only the bending of the rod, and a few numbers describe it.  The motion of the boat is a second, separate film.  Put together they give the motion of the tip.  The boat is the floating frame,
+the bending is $q_f$.
+
+Shape functions are a small box of letters: with $n$ letters you can write many words, not all.  More letters, more words; that is convergence.
+
+The factor $R\T$ in front of $g$: for the camera on the boat, it is gravity that sways.}{S5_1}{Rigid arm $u_o^i$ plus deformation $u_f^i$ in a moving frame.  S, Fig.~5.1}
+\paragraph{Idea.}  Give the body a frame that moves with it and describe the deformation \emph{relative to this frame} by a few shape functions.  This is the floating frame of reference \Sh{\S5.1}.
+\bookfigure{S1_13}{0.55}{A point before and after deformation, seen in the frame of the body.}{S, Fig.~1.13}
+  For a particle at $\rho$ in body components,
 \begin{equation}
 \rho=\rho(s,q_f),\qquad v=v_0+\omega\times\rho+P\,\dot q_f=\underbrace{\begin{bmatrix}1&-\tilde\rho&P\end{bmatrix}}_{J_t}\nu,\qquad \nu=\begin{bmatrix}v_0\\\omega\\\dot q_f\end{bmatrix},\quad P=\frac{\partial\rho}{\partial q_f}. \label{eq:g-Jt}
 \end{equation}
@@ -315,20 +377,160 @@ in place of $t$: $\tilde\kappa=E\T\,\dd E/\dd s$, which gives
 \kappa=(\theta',\ -\psi'\sin\theta,\ -\psi'\cos\theta),\qquad U=\tfrac12\int_0^LEI\,\big(\theta'^2+\psi'^2\cos^2\theta\big)\,\dd s \label{eq:g-U}
 \end{equation}
 for a round rod, whose twist $\kappa_y$ is free in this example.  With \eqref{eq:g-axis} and \eqref{eq:g-U} all terms of \eqref{eq:g-FFR} are integrals over $s$, evaluated with Gauss points.  This is \code{EulerChebyshevBeam} with
-\code{FloatingBeamBody}.  The wing of Section~\ref{sec:symbolic} adds twist, offsets and unequal stiffnesses; nothing else is new there.
+\code{FloatingBeamBody}.  The next lesson derives the general case with twist and rotary inertia step by step.  The wing of Section~\ref{sec:symbolic} adds offsets of the centre of mass; nothing else is new there.
 
 \begin{yourturn}Derive \eqref{eq:g-FFR} from \eqref{eq:g-jourdain}, and $\kappa$ in \eqref{eq:g-U} from $E$.  \emph{Exercise 6:} linearise \eqref{eq:g-U} for bending in one plane, use $w\approx\int\psi\,\dd s$ and find the lowest frequency of a leg between
 two spherical joints at rest.
 \end{yourturn}
 
 % ------------------------------------------------------------------------------------------------------------------------------
+\subsection{Lesson 7, continued: the geometrically exact beam in closed form}
+\label{sec:g7b}
+\everyday{You sit in the front car of a roller coaster that runs along the beam with unit speed.  The car is the cross-section $E(s)$.  What you \emph{feel}, how fast the car pitches, steers and rolls, is the curvature $\kappa$.  It does not depend on where in the park the
+track stands: a rigid motion of the whole beam changes nothing.  That is why the energy may depend on $\kappa$ and on nothing else.
+
+The position is found like that of a ship without satellites: heading and distance run, added up.  Heading $e_y$, speed one: $\rho=\int e_y\,\dd s$.  A small error of the heading at the start moves the whole rest of the track.  This is why the position of the tip
+depends on \emph{all} angles before it.}{none}{}
+This is the complete mathematics behind \eqref{eq:g-axis} and \eqref{eq:g-U}, for a beam that bends in two directions and twists.  All vectors have components in the frame of the first cross-section.  A prime is $\dd/\dd s$, a dot $\dd/\dd t$.
+
+\paragraph{Step 1: assumptions.}  Cross-sections stay plane and undeformed and remain normal to the axis; the axis does not stretch.  The beam is then described by one rotation $E(s)=[e_x\,e_y\,e_z]$ per cross-section and nothing else, with
+\begin{equation}
+\rho'(s)=e_y(s),\qquad \rho(0)=0,\quad E(0)=1 . \label{eq:b-axis}
+\end{equation}
+Nothing is assumed about the \emph{size} of the rotations.  That is the meaning of ``geometrically exact''.
+
+\paragraph{Step 2: three angles.}  Turn first by $\psi$ (bending in the $xy$ plane, from $y$ towards $x$), then by $\theta$ (bending out of the plane), then by $\phi$ (twist about the axis).  With $a=(\theta,\psi,\phi)$ and the abbreviations $s_\theta=\sin\theta$, $c_\theta=\cos\theta$ and so on:
+\begin{equation}
+E=\Rot(e_z,-\psi)\,\Rot(e_x,\theta)\,\Rot(e_y,\phi)=
+\begin{bmatrix}
+c_\psi c_\phi+s_\theta s_\psi s_\phi & c_\theta s_\psi & c_\psi s_\phi-s_\theta s_\psi c_\phi\\
+-s_\psi c_\phi+s_\theta c_\psi s_\phi & c_\theta c_\psi & -s_\psi s_\phi-s_\theta c_\psi c_\phi\\
+-c_\theta s_\phi & s_\theta & c_\theta c_\phi
+\end{bmatrix}. \label{eq:b-E}
+\end{equation}
+The middle column is $e_y$ of \eqref{eq:g-axis}; twist does not appear in it.  This order of rotations is singular at $\theta=\pm90^\circ$ only, relative to the first cross-section.
+
+\paragraph{Step 3: curvature.}  In Lesson~2 $R\T\dot R$ was skew because $R\T R=1$.  For the same reason $E\T E'$ is skew; its vector is $\kappa$.  For a product $E=E_1E_2$ the product rule gives $\kappa=E_2\T\kappa_1+\kappa_2$.  Apply it twice to \eqref{eq:b-E}, starting from
+$-\psi'e_z$:
+\begin{equation}
+\begin{bmatrix}0\\0\\-\psi'\end{bmatrix}\ \to\ \begin{bmatrix}\theta'\\-\psi's_\theta\\-\psi'c_\theta\end{bmatrix}\ \to\
+\kappa=\begin{bmatrix}\theta'c_\phi+\psi'c_\theta s_\phi\\\phi'-\psi's_\theta\\\theta's_\phi-\psi'c_\theta c_\phi\end{bmatrix}=H(a)\,a',\qquad
+H=\begin{bmatrix}c_\phi&c_\theta s_\phi&0\\0&-s_\theta&1\\s_\phi&-c_\theta c_\phi&0\end{bmatrix}. \label{eq:b-kappa}
+\end{equation}
+$\kappa_x,\kappa_z$ are the bending curvatures about the axes of the cross-section, $\kappa_y$ is the twist rate.  Note $-\psi's_\theta$: a beam bent in both directions is twisted even if $\phi=0$.  If the whole beam is turned by a fixed rotation $Q$, $(QE)\T(QE)'=E\T E'$: $\kappa$ is
+unchanged, as a measure of deformation must be.  For small angles $\kappa\approx(\theta',\phi',-\psi')$, the second derivatives of the deflection that you know from linear beam theory.
+
+\paragraph{Step 4: elastic energy and elastic forces.}  With the stiffness of the cross-section $K=\diag(EI_x,GJ,EI_z)$ the internal moment is $K\kappa$ and
+\begin{equation}
+U=\tfrac12\int_0^L\kappa\T K\kappa\,\dd s,\qquad a(s)=B(s)\,q\ \Rightarrow\
+\frac{\partial U}{\partial q}=\int_0^L\Big[B'^{\,\mathsf T}H\T+B\T\Big(\frac{\partial\kappa}{\partial a}\Big)\T\Big]K\kappa\,\dd s, \label{eq:b-U}
+\end{equation}
+\begin{equation*}
+\frac{\partial\kappa}{\partial\theta}=\begin{bmatrix}-\psi's_\theta s_\phi\\-\psi'c_\theta\\\psi's_\theta c_\phi\end{bmatrix},\qquad \frac{\partial\kappa}{\partial\psi}=0,\qquad
+\frac{\partial\kappa}{\partial\phi}=\begin{bmatrix}\psi'c_\theta c_\phi-\theta's_\phi\\0\\\psi'c_\theta s_\phi+\theta'c_\phi\end{bmatrix}.
+\end{equation*}
+$B$ is the $3\times n$ matrix of shape functions, one row per angle, $B(0)=0$.  The first term is linear beam theory, the second the change of the axes about which the beam bends.
+
+\paragraph{Step 5: angular velocity of a cross-section.}  Same idea, now with the time and in fixed components: for $E=E_1E_2$, $\dot EE\T$ gives $\omega=\omega_1+E_1\omega_2$.  Relative to the frame
+\begin{equation}
+\omega_s=N(a)\,\dot a,\qquad N=\Big[\ \begin{bmatrix}c_\psi\\-s_\psi\\0\end{bmatrix}\ \ \begin{bmatrix}0\\0\\-1\end{bmatrix}\ \ e_y\ \Big],\qquad \dot a=B\dot q . \label{eq:b-N}
+\end{equation}
+
+\paragraph{Step 6: velocity of the axis.}  Differentiate $\rho=\int_0^se_y\,\dd\bar s$ under the integral:
+\begin{equation}
+\dot\rho=P\,\dot q,\qquad P(s)=\int_0^s\frac{\partial e_y}{\partial a}\,B\,\dd\bar s,\qquad
+\frac{\partial e_y}{\partial a}=\begin{bmatrix}-s_\theta s_\psi&c_\theta c_\psi&0\\-s_\theta c_\psi&-c_\theta s_\psi&0\\c_\theta&0&0\end{bmatrix}. \label{eq:b-P}
+\end{equation}
+
+\paragraph{Step 7: the accelerations that remain for $\ddot q=0$.}  Differentiate once more and drop $\ddot q$:
+\begin{align}
+\dot P\dot q&=\int_0^s\Big(-\dot\theta^2e_y-\dot\psi^2\begin{bmatrix}c_\theta s_\psi\\c_\theta c_\psi\\0\end{bmatrix}+2\,\dot\theta\dot\psi\begin{bmatrix}-s_\theta c_\psi\\s_\theta s_\psi\\0\end{bmatrix}\Big)\dd\bar s, \label{eq:b-Pdot}\\
+\dot N\dot a&=\dot\theta\dot\psi\begin{bmatrix}-s_\psi\\-c_\psi\\0\end{bmatrix}+\dot\phi\,\frac{\partial e_y}{\partial a}\,\dot a . \label{eq:b-Ndot}
+\end{align}
+The first two terms of \eqref{eq:b-Pdot} are centripetal, the third is the Coriolis term of the two angles.
+
+\paragraph{Step 8: equations of motion.}  Take a slice of the beam: mass $\mu\,\dd s$, rotary inertia $\Theta\,\dd s$ with $\Theta=E\,I_\rho E\T$ and constant $I_\rho$.  It is a rigid body, so Lesson~3 applies to it.  With
+\begin{equation*}
+J_t=\begin{bmatrix}1&-\tilde\rho&P\end{bmatrix},\qquad J_r=\begin{bmatrix}0&1&NB\end{bmatrix},\qquad \Omega=\omega+NB\dot q
+\end{equation*}
+its velocity and angular velocity are $J_t\nu$ and $\Omega=J_r\nu$, its accelerations $J_t\dot\nu+a^*$, with $a^*$ from \eqref{eq:g-astar}, and $J_r\dot\nu+\alpha^*$ with $\alpha^*=\dot N\dot a+\omega\times NB\dot q$.  Newton and Euler for every slice, projected with $J_t\T$ and
+$J_r\T$ and added up (road B), give
+\begin{equation}
+\boxed{\ \begin{aligned}
+&M(q)\,\dot\nu+f(q,\nu)+\begin{bmatrix}0\\0\\\partial U/\partial q\end{bmatrix}=\int_0^L\mu\,J_t\T R\T g\,\dd s+G\T\lambda,\\
+&M=\int_0^L\big(\mu\,J_t\T J_t+J_r\T\Theta J_r\big)\dd s,\qquad f=\int_0^L\big(\mu\,J_t\T a^*+J_r\T\,[\,\Theta\alpha^*+\Omega\times\Theta\Omega\,]\big)\dd s .
+\end{aligned}\ } \label{eq:b-eom}
+\end{equation}
+For a beam that is \emph{clamped} at its first cross-section only the last block remains, with $\omega=v_0=0$:
+\begin{equation}
+\int_0^L\!\big(\mu P\T P+B\T N\T\Theta NB\big)\dd s\ \ddot q+\int_0^L\!\big(\mu P\T\dot P\dot q+B\T N\T[\Theta\dot N\dot a+\omega_s\times\Theta\omega_s]\big)\dd s+\frac{\partial U}{\partial q}=\int_0^L\!\mu P\T R\T g\,\dd s . \label{eq:b-clamped}
+\end{equation}
+For thin rods $\Theta$ is negligible and \eqref{eq:b-eom} is \eqref{eq:g-FFR}.
+
+\paragraph{Step 9: in what sense is this closed form?}  Every integrand is an explicit elementary function of $q$, $\nu$ and $s$.  The integrals themselves are not elementary: already $\psi=qs^2$ leads to $\int\sin(qs^2)\,\dd s$, a Fresnel integral.  But the integrands are smooth, so
+Gauss points $x_j$ with weights $w_j$ on $[-1,1]$ replace them by short sums, exact to round-off with 10 to 20 points:
+\begin{equation}
+\rho(s_i)=\frac{s_i}2\sum_jw_j\,e_y\big(B(s_{ij})\,q\big),\quad s_{ij}=\tfrac{s_i}2(1+x_j);\qquad M=\frac L2\sum_iw_i\big(\mu J_t\T J_t+J_r\T\Theta J_r\big)_{s_i},\ \dots \label{eq:b-gauss}
+\end{equation}
+The result is a finite list of sines, cosines, products and sums: a closed-form function of $q$ and $\nu$.  \code{EulerChebyshevBeam} evaluates it; \code{SymbolicBeam} (Section~\ref{sec:symbolic}) writes it out as formulas and exports them to MATLAB.
+
+\paragraph{The beam you can solve by hand.}  One coordinate, planar, clamped: $\psi=q\,s/L$.  The curvature $q/L$ is constant, the beam is an arc of a circle (Figure~\ref{fig:arcs}):
+\begin{equation*}
+\rho=\frac Lq\begin{bmatrix}1-\cos(qs/L)\\\sin(qs/L)\end{bmatrix},\qquad U=\frac{EI}{2L}\,q^2 .
+\end{equation*}
+Here the integrals \emph{are} elementary.  With $\sigma=s/L$, $|\partial\rho/\partial q|^2=\frac{L^2}{q^4}\big[q^2\sigma^2+2(1-\cos q\sigma)-2q\sigma\sin q\sigma\big]$, and
+\begin{equation}
+m(q)\,\ddot q+\tfrac12m'(q)\,\dot q^2+\frac{EI}Lq=M_e,\qquad m(q)=\frac{\mu L^3}{q^4}\Big[\frac{q^2}3+2+2\cos q-\frac{4\sin q}q\Big],\qquad m(0)=\frac{\mu L^3}{20}. \label{eq:b-one}
+\end{equation}
+$M_e$ is a moment at the end.  Two checks:
+\begin{itemize}
+\item \emph{Statics.}  $q=M_eL/EI$.  A moment $M_e=2\pi EI/L$ closes the beam to a full circle.  This is the exact solution, not an approximation.  Linear theory predicts for the same moment a deflection $M_eL^2/2EI=\pi L$, three times the length of the beam.
+\item \emph{Dynamics.}  For small $q$ the frequency is $\sqrt{20}\,\sqrt{EI/\mu L^4}$ with the factor $\sqrt{20}=4.47$; the exact factor of a clamped beam is 3.52.  One shape is not enough for the frequency.  More shapes converge to it.
+\end{itemize}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[scale=3.1,>=Latex]
+\draw[thick] (-0.12,0)--(0.12,0); \foreach \x in {-0.1,-0.05,0,0.05,0.1} \draw (\x,0)--(\x-0.05,-0.05);
+\draw[->,gray] (0,0)--(1.5,0) node[right] {$x$}; \draw[->,gray] (0,0)--(0,1.2) node[above] {$y$};
+\foreach \q/\c in {0.5/blue!35,1.5/blue!55,3.1416/blue!75!black,6.2832/blue!35!black}
+  \draw[very thick,\c] plot[domain=0:1,samples=70,variable=\t] ({(1-cos(\q*\t r))/\q},{sin(\q*\t r)/\q});
+\foreach \q in {0.5,1.5} \draw[dashed,orange!90!black,thick] plot[domain=0:1,samples=40,variable=\t] ({\q*\t*\t/2},{\t});
+\node[font=\small,left] at (0.2,0.93) {$q=0.5$}; \node[font=\small,right] at (0.62,0.68) {$1.5$}; \node[font=\small,right] at (0.65,0.12) {$\pi$}; \node[font=\small] at (0.16,0.05) {$2\pi$};
+\node[font=\small,orange!90!black,right] at (0.8,1.0) {linear theory: the beam grows longer};
+\begin{scope}[xshift=3.1cm,yshift=0.1cm]
+\draw[very thick,blue!60!black] plot[smooth] coordinates {(0,0) (0.05,0.35) (0.25,0.7) (0.6,0.92)};
+\foreach \x/\y/\a in {0/0/90,0.12/0.5/68,0.6/0.92/22} {\begin{scope}[shift={(\x,\y)},rotate=\a-90] \draw[->,thick] (0,0)--(0,0.28); \draw[->,thick] (0,0)--(0.2,0); \end{scope}}
+\node[font=\small] at (-0.16,0.25) {$e_y$}; \node[font=\small] at (0.27,-0.09) {$e_x$}; \node[font=\small,left] at (0.08,0.62) {$E(s)$}; \draw[->,gray] (0.02,0.02)--(0.57,0.87); \node[font=\small] at (0.47,0.5) {$\rho(s)$};
+\end{scope}
+\end{tikzpicture}
+\caption{Left: the beam with one coordinate, a circular arc whose length never changes (solid), and linear beam theory (dashed).  Right: cross-section triads along the axis.}
+\label{fig:arcs}
+\end{figure}
+
+\paragraph{What is still approximate.}
+\begin{itemize}
+\item \emph{The shapes.}  A finite number of functions $B_i$ replaces the functions $\theta(s),\psi(s),\phi(s)$.  This error falls quickly with their number.
+\item \emph{Shear and stretching} are excluded in step~1.  They could be added with $\rho'=e_y+E\gamma$ and an energy in $\gamma$; for slender beams they are tiny and make the equations stiff.
+\item \emph{The material} is linear, $K\kappa$, although the geometry is not.
+\end{itemize}
+Other exact formulations differ in their unknowns, not in their physics.  Taking $\kappa$, the internal force and the velocities as unknowns gives the intrinsic equations \cite{Hodges90,PE2011} of FENIAX.  Taking positions and gradients gives the absolute nodal coordinates of
+\Sh{\S7.2}, with a constant mass matrix and complicated elastic forces.  The chain of Lesson~9 is a simple relative of the latter.
+
+\begin{yourturn}Derive \eqref{eq:b-kappa} and \eqref{eq:b-N} from the two product rules.  Then write \eqref{eq:b-clamped} for a planar beam ($\theta=\phi=0$, no rotary inertia).  \emph{Exercise 6b:} derive $m(q)$ in \eqref{eq:b-one}, and show that $m(0)$ is what linear theory gives for
+$w=qs^2/2L$.
+\end{yourturn}
+
+% ------------------------------------------------------------------------------------------------------------------------------
 \subsection{Lesson 8: Computing the motion}
 \label{sec:g8}
+\everyday{Walk along a painted line with your eyes closed, turning exactly as the curve prescribes ($\ddot g=0$).  Every step is almost right, and still you end up in the ditch, because nobody tells you where the line \emph{is}.  Baumgarte is a lane-keeping assistant: a spring and a damper
+pull you back.  Projection means opening your eyes after each step and stepping back onto the line.}{W5_19}{Independent coordinates stay on the surface (left), dependent ones drift off (right).  W, Fig.~5.19}
 \paragraph{Recipe.}  At time $t$ positions $x$ and velocities $\nu$ are known.  (1) Compute $M$, forces, $G$, $b$ for all bodies.  (2) Solve \eqref{eq:g-A} or \eqref{eq:g-UK} for $\dot\nu$.  (3) Integrate $\dot\nu$, and $\dot x$ from $\nu$: $\dot r_0=Rv_0$ and \eqref{eq:g-omega}.
 
 \paragraph{Drift.}  Only $\ddot g=0$ is enforced.  An error $\epsilon$ in $\ddot g$ grows like $\epsilon t$ in the velocity and $\frac12\epsilon t^2$ in the position \Wo{5.261}: the joints open slowly.  Three remedies:
 \begin{itemize}
-\item small tolerances and short times (used for the flag; the gaps stay below $10^{-8}$\,m);
+\item small tolerances and short times (used for the flag; the gaps stay below $10^{-7}$\,m);
 \item Baumgarte \cite{Baumgarte}: replace $\ddot g=0$ by $\ddot g+2\alpha\dot g+\alpha^2g=0$, that is $b\to b-2\alpha\,Gv-\alpha^2g$ \Wo{5.262};
 \item projection back onto $g=0$ and $Gv=0$ after a step \Wo{5.264}.
 \end{itemize}
@@ -341,139 +543,187 @@ two spherical joints at rest.
 \item limits: very stiff legs must give the rigid result, one body the known pendulum;
 \item convergence with the number of shapes, against an \emph{independent} model.  Energy conservation alone does not show that the model is the right one.
 \end{enumerate}
-An example for the last point: the first version of the flag in Lesson~10 used the wrong angle family for bending in the plane of the flag.  It conserved energy to $10^{-9}$\,J and kept all joints closed, but it was wrong by 9\,mm after 0.3\,s.  Check 3 found
+An example for the last point: the first version of the flag in Lesson~10, then hung directly from A, used the wrong angle family for bending in the plane of the flag.  It conserved energy to $10^{-9}$\,J and kept all joints closed, but it was wrong by 9\,mm after 0.3\,s.  Check 3 found
 the error.
 
 % ------------------------------------------------------------------------------------------------------------------------------
 \subsection{Lesson 9: The flag by hand}
 \label{sec:g9}
+\everyday{A necklace.  Every link is stiff, the necklace is not.  Take many short links and a little spring between neighbours, and it behaves like a flexible rod.  You could build this model on your desk.}{none}{}
 \begin{figure}[ht]
 \centering
-\begin{tikzpicture}[scale=1.0,>=Latex]
+\begin{tikzpicture}[scale=0.92,>=Latex,every node/.append style={font=\small}]
 \begin{scope}
-\coordinate (A) at (0,0); \coordinate (B) at (4.2,0); \coordinate (C) at (4.2,-2.8); \coordinate (D) at (0,-2.8);
-\fill[gray!30] (-0.5,0.35) rectangle (0.5,0.55); \draw (-0.5,0.35)--(0.5,0.35); \draw (0,0.35)--(A);
+\coordinate (O) at (-2.6,0); \coordinate (A) at (0,0); \coordinate (B) at (3.1,0); \coordinate (C) at (3.1,-2.1); \coordinate (D) at (0,-2.1);
+\fill[gray!30] (-3.1,0.3) rectangle (-2.1,0.5); \draw (-3.1,0.3)--(-2.1,0.3); \draw (-2.6,0.3)--(O);
+\draw[line width=2.2pt,gray!80!black] (O)--(A);
 \draw[very thick,blue!60!black] (A)--(B) (B)--(C) (C)--(D) (D)--(A);
-\foreach \p/\q in {A/left,B/right,C/right,D/left} {\draw[fill=white,thick] (\p) circle (0.09); \node[\q=3pt] at (\p) {\p};}
-\node[above] at (2.1,0) {leg 1, $W$}; \node[right] at (4.25,-1.4) {leg 2, $H$}; \node[below] at (2.1,-2.8) {leg 3, $W$}; \node[left] at (-0.05,-1.4) {leg 4, $H$};
-\draw[->] (2.1,-1.0)--(2.1,-1.8) node[right] {$g$};
-\node at (2.1,-3.6) {(a) frame with four spherical joints, held at A};
+\foreach \p/\q in {O/left,A/above,B/right,C/right,D/left} {\draw[fill=white,thick] (\p) circle (0.09); \node[\q=3pt] at (\p) {\p};}
+\node[below] at (-1.45,-0.08) {rigid arm}; \node[below] at (-1.45,-0.5) {$L_a$, $m_a$};
+\node[above] at (1.55,0) {leg 1, $W$}; \node[right] at (3.15,-1.05) {leg 2, $H$}; \node[below] at (1.55,-2.1) {leg 3, $W$}; \node[left] at (-0.05,-1.25) {leg 4, $H$};
+\draw[->] (1.55,-0.7)--(1.55,-1.4) node[right] {$g$};
+\node at (0.2,-3.0) {(a) flag at the end of a pendulum arm, at release};
 \end{scope}
-\begin{scope}[xshift=7.6cm,yshift=-1.0cm]
-\coordinate (p0) at (0,0.3); \coordinate (p1) at (1.3,0.9); \coordinate (p2) at (2.7,0.95); \coordinate (p3) at (4.0,0.4);
+\begin{scope}[xshift=5.3cm,yshift=-0.7cm]
+\coordinate (p0) at (0,0.3); \coordinate (p1) at (1.0,0.75); \coordinate (p2) at (2.1,0.8); \coordinate (p3) at (3.1,0.4);
 \draw[very thick,blue!60!black] (p0)--(p1)--(p2)--(p3);
-\foreach \p/\l in {p0/$r_{i-1}$,p1/$r_i$,p2/$r_{i+1}$,p3/$r_{i+2}$} {\fill (\p) circle (0.06); \node[below=2pt] at (\p) {\l};}
-\draw[dashed,gray] (p1)--($(p1)!1.0!($(p1)+(1.3,0.6)$)$);
-\node at (2.55,1.28) {$\vartheta_i$};
-\node[above] at (0.55,0.65) {$h$};
-\node at (2.0,-0.9) {(b) a flexible leg as a chain of segments};
+\foreach \p/\l in {p0/$r_{i-1}$,p1/$r_i$,p2/$r_{i+1}$} {\fill (\p) circle (0.06); \node[below=2pt] at (\p) {\l};}
+\fill (p3) circle (0.06);
+\draw[dashed,gray] (p1)--++(1.0,0.45); \node at (2.05,1.03) {$\vartheta_i$}; \node[above] at (0.4,0.5) {$h$};
+\node at (1.5,-0.5) {(b) leg as a chain};
+\end{scope}
+\begin{scope}[xshift=9.7cm,yshift=0.1cm]
+\draw[very thick,blue!60!black] (0,0)--(1.3,0) (1.3,0)--(1.3,-1.3);
+\draw[->,thick] (0.35,0.18)--(1.0,0.18) node[above,midway] {$p$}; \draw[->,thick] (1.5,-0.25)--(1.5,-0.95) node[right,midway] {$q$};
+\draw (1.3,0) circle (0.07); \fill[white] (1.3,0) circle (0.07); \draw[thick] (1.23,-0.07) rectangle (1.37,0.07);
+\draw[->,thick,orange!80!black] (1.3,0)--(1.95,0.5) node[right] {$n=p\times q$};
+\node at (1.1,-1.75) {(c) fixed corner};
 \end{scope}
 \end{tikzpicture}
 \caption{The flag and its simplest flexible model.}
 \label{fig:flagsketch}
 \end{figure}
 
-\paragraph{Task.}  Four thin round rods (nylon, 2\,mm diameter, $\mu=3.58$\,g/m, $EI=1.96\cdot10^{-3}$\,N\,m$^2$), $W=0.6$\,m and $H=0.4$\,m, are joined by spherical joints at A, B, C and D (Figure~\ref{fig:flagsketch}a).  Corner A is held by a fifth spherical joint.
-The frame is released from the spread position in a vertical plane while it turns about the vertical through A with 2\,rad/s.  There is no cloth and no air.
+\paragraph{Task.}  A rigid arm ($L_a=0.5$\,m, $m_a=10$\,g) hangs from a spherical joint at O.  A second spherical joint at its end A holds the flag: four thin round nylon rods (2\,mm diameter, $\mu=3.58$\,g/m, $EI=1.96\cdot10^{-3}$\,N\,m$^2$,
+$GJ=EI/(1+\nu)$, $\nu=0.39$), $W=0.6$\,m and $H=0.4$\,m (Figure~\ref{fig:flagsketch}a).  Two versions:
+\begin{enumerate}[label=(\roman*)]
+\item \emph{spherical corners}: the legs can turn freely against each other at A, B, C and D;
+\item \emph{fixed corners}: the legs are welded and keep their right angles; the frame can only bend and twist.
+\end{enumerate}
+The system is released with the arm horizontal and the flag spread in the vertical plane, while everything turns about the vertical through O with 2\,rad/s.  There is no cloth and no air.  Steps 1 to 8 treat version (i), step 9 adds what version (ii) needs.
 
-\paragraph{Step 1: choose coordinates that make the joints disappear.}  The end points of a thin rod determine its position completely (its spin does not matter).  Use the \emph{points} as unknowns.  Two legs that share a corner share the point, and a spherical
-joint is nothing else.  For flexible legs divide every leg into $N$ segments of length $h$ (Figure~\ref{fig:flagsketch}b); the unknowns are the $4N$ nodes $r_i$, minus the held one.
+\paragraph{Step 1: choose coordinates that make the joints disappear.}  The end points of a thin rod determine its position completely (its spin does not matter).  Use the \emph{points} as unknowns.  Two rods that share a corner share the point, and a spherical
+joint is nothing else.  For flexible legs divide every leg into $N$ segments of length $h$ (Figure~\ref{fig:flagsketch}b).  The arm is one more segment, from O to A.  Unknowns: the $4N$ nodes $r_i$ of the flag; O is fixed.
 
 \paragraph{Step 2: kinetic energy.}  On a segment the velocity is linear, $v(\xi)=(1-\xi)v_a+\xi v_b$, so
 \begin{equation}
 T=\tfrac12\mu h\int_0^1|v|^2\dd\xi=\tfrac12\begin{bmatrix}v_a\\v_b\end{bmatrix}\T\frac{\mu h}{6}\begin{bmatrix}2&1\\1&2\end{bmatrix}\begin{bmatrix}v_a\\v_b\end{bmatrix}\quad\text{(for each of }x,y,z). \label{eq:g-me}
 \end{equation}
-This is exact for a thin rigid rod, unlike the two particles of Exercise~2.  Add the segments: $M$ is \emph{constant}.  The weight of a segment is shared equally by its two nodes, so $f_i=\sum_jM_{ij}\,g$.
+This is exact for a thin rigid rod, unlike the two particles of Exercise~2; the arm has $m_a$ in place of $\mu h$.  Add the segments: $M$ is \emph{constant}.  The weight of a segment is shared equally by its two nodes, so $f_i=\sum_jM_{ij}\,g$.
 
 \paragraph{Step 3: bending energy.}  The angle between neighbouring segments is $\vartheta_i\approx|r_{i+1}-2r_i+r_{i-1}|/h$, the curvature $\vartheta_i/h$:
 \begin{equation}
 U=\sum_i\tfrac12EI\Big(\frac{\vartheta_i}{h}\Big)^2h=\sum_i\frac{EI}{2h^3}\,|r_{i-1}-2r_i+r_{i+1}|^2=\tfrac12r\T Kr . \label{eq:g-bend}
 \end{equation}
-$K$ is constant too.  Sum over the nodes \emph{inside} the legs only: a corner is a spherical joint and stores nothing.
+$K$ is constant too.  Sum over the nodes \emph{inside} the legs only: a spherical corner stores nothing.
 
-\paragraph{Step 4: constraints.}  Every segment keeps its length.  With $e=r_b-r_a$:
+\paragraph{Step 4: constraints.}  Every segment, the arm included, keeps its length.  With $e=r_b-r_a$:
 \begin{equation}
 g_k=\tfrac12(e\T e-h^2)=0,\qquad G_k=[\ \cdots\ -e\T\ \cdots\ e\T\ \cdots\ ],\qquad b_k=-|v_b-v_a|^2 . \label{eq:g-len}
 \end{equation}
 
-\paragraph{Step 5: road A.}  All nonlinearity of the swinging, bending flag is in $G$ and $b$:
+\paragraph{Step 5: road A.}  All nonlinearity of the swinging, bending flag with spherical corners is in $G$ and $b$:
 \begin{equation}
 \boxed{\ M\ddot r+K\,r=f+G(r)\T\lambda,\qquad G(r)\,\ddot r=b(v)\ } \label{eq:g-flag}
 \end{equation}
 
-\paragraph{Step 6: count.}  $N=1$ (rigid legs): $3\cdot3=9$ coordinates, 4 lengths, 5 degrees of freedom, as in Lesson~6 without the spins.  $N=8$: 93 coordinates, 32 lengths, 61 degrees of freedom.
+\paragraph{Step 6: count.}  $N=1$ (rigid legs): $4\cdot3=12$ coordinates, 5 lengths, 7 degrees of freedom, as in Lesson~6 without the spins.  $N=8$: 96 coordinates, 33 lengths, 63 degrees of freedom.
 
-\paragraph{Step 7: program.}  The core of \code{Examples/flag/flag\_from\_scratch.py}; \code{a}, \code{b} are the node numbers at the ends of the segments, \code{Minv} is the inverse of $M$ without the row and column of the held node:
+\paragraph{Step 7: program.}  The core of \code{Examples/flag/flag\_from\_scratch.py}; \code{a}, \code{b} are the node numbers at the ends of the segments, \code{Minv} is the inverse of $M$ without the row and column of O, the last node:
 {\small\begin{verbatim}
 def accelerations(r, v):
     e, k = r[b] - r[a], np.arange(n)
     G = np.zeros((n, n, 3));  G[k, b] = e;  G[k, a] = -e    # segment, node, xyz
-    G = G[:, free]
+    G = G[:, :-1]                                           # O does not move
     rhs = -((v[b] - v[a])**2).sum(1)
-    acc = Minv @ (weight - K @ r)[free]                     # without constraints
+    acc = Minv @ (weight - K @ r)[:-1]                      # without constraints
     MiG = np.einsum("nm,kmi->kni", Minv, G)
     S   = np.einsum("kni,lni->kl", G, MiG)                  # G M^-1 G^T
     lam = np.linalg.solve(S, rhs - np.einsum("kni,ni->k", G, acc))
     return acc + np.einsum("k,kni->ni", lam, MiG), lam      # tension: -lam*h
 \end{verbatim}}
 
-\paragraph{Step 8: check by hand.}  Release the \emph{rigid} flag from rest.  Leg B--C is vertical, so B and C start with the same vertical acceleration $a$; D hangs on the vertical leg D--A and cannot move vertically.  With $v_B=v_C=v$, $v_D=0$, \eqref{eq:g-me} gives
-$T=\frac\mu6(W+3H+W)v^2$, and the weight has the power $\mu g(\frac W2+H+\frac W2)v$.  Hence
+\paragraph{Step 8: check by hand.}  Release the flag with \emph{rigid} legs from rest.  Legs 2 and 4 are vertical, so $v_C=v_B$ and $v_D=v_A$, all vertical.  With \eqref{eq:g-me} the kinetic energy is
+\begin{equation*}
+T=\tfrac16m_av_A^2+\tfrac\mu6\big[2W(v_A^2+v_Av_B+v_B^2)+3H(v_A^2+v_B^2)\big],
+\end{equation*}
+the weight has the power $g\big[\frac{m_a}2v_A+\mu(W+H)(v_A+v_B)\big]$, and road C gives two linear equations:
 \begin{equation}
-a=g\,\frac{W+H}{\tfrac23W+H}=1.25\,g . \label{eq:g-hand}
+\begin{bmatrix}\frac{m_a}3+\mu(\frac23W+H)&\frac13\mu W\\\frac13\mu W&\mu(\frac23W+H)\end{bmatrix}\begin{bmatrix}a_A\\a_B\end{bmatrix}=g\begin{bmatrix}\frac{m_a}2+\mu(W+H)\\\mu(W+H)\end{bmatrix}
+\quad\Rightarrow\quad a_A=1.277\,g,\ \ a_B=0.931\,g. \label{eq:g-hand}
 \end{equation}
-With $H=0$ this is the $\tfrac32g$ of Lesson~3.  A \emph{flexible} flag behaves differently: at the first instant no leg is bent, so nothing holds corner B, and it starts with exactly $1\,g$.  The program gives 1.25\,$g$ for $N=1$ and 1.00\,$g$ for $N=8$.
+Read the result: without the arm ($m_a=0$) both are $1\,g$, free fall.  The arm alone wants $\frac32g$ at its end (Lesson~3); it pulls A ahead, and the flag, turning about its centre, lags behind at B.  A \emph{flexible} flag behaves differently: at the first
+instant no leg is bent, so B and C fall with exactly $1\,g$, whatever the arm does.  The program gives these numbers for $N=1$ and $N=16$.
 
-\begin{yourturn}Write down \eqref{eq:g-flag} and all matrices for $N=1$ from memory, then program them.  \emph{Exercise 7:} show that the rows of $G$ are dependent when the rigid flag hangs straight down, and say what this means for $\lambda$.
+\paragraph{Step 9: fixed corners.}  The points stay the unknowns; only $V$ grows.  Let $p$ be the direction of the last segment before a corner, $q$ that of the first one behind it, and $n=p\times q$ the normal of the corner (Figure~\ref{fig:flagsketch}c).
+\begin{itemize}
+\item \emph{The right angle.}  A deviation $\delta\approx p\cdot q$ from $90^\circ$ bends the two half segments next to the corner.  They act like springs in series with the compliances $h_1/2EI$ and $h_2/2EI$:
+\begin{equation}
+V_c=\frac{EI}{h_1+h_2}\,(p\cdot q)^2. \label{eq:g-corner}
+\end{equation}
+For two segments in line this is the $\frac{EI}{2h}\vartheta^2$ of \eqref{eq:g-bend}.
+\item \emph{Twist.}  If a leg bends out of the plane, it turns the corner, and the corner twists the next leg.  Points alone do not know about twist, but the normals do.  Carry the normal of the first corner along the leg, at each node with the smallest rotation that
+turns one segment direction $u$ into the next one $w$:
+\begin{equation}
+d\ \to\ d-\frac{2\,d\cdot w}{|u+w|^2}\,(u+w)\qquad(d\perp u). \label{eq:g-transport2}
+\end{equation}
+The angle $\varphi$ between the carried normal and the normal of the second corner is the twist.  The torque is the same everywhere along the leg, and at both ends it bends the half segments of the neighbours, so again compliances add:
+\begin{equation}
+V_t=\tfrac12\,\varphi^2\Big/\Big(\frac{L}{GJ}+\frac{h_1+h_2}{2EI}\Big). \label{eq:g-twist}
+\end{equation}
+\end{itemize}
+Then $M\ddot r+\partial V/\partial r=f+G\T\lambda$ with $V=\frac12r\T Kr+\sum V_c+\sum V_t$ replaces \eqref{eq:g-flag}.  The inertia of the thin rods against twist is neglected.  In the program the gradient of $V_c+V_t$ is computed with complex steps.
+
+\begin{yourturn}Write down \eqref{eq:g-flag} and all matrices for $N=1$ from memory, then program them.  \emph{Exercise 7:} show that the rows of $G$ are dependent when arm and rigid flag hang straight down, and say what this means for $\lambda$.  \emph{Exercise 8:} repeat step~8 for a frame that is completely rigid (fixed corners, rigid legs).
 \end{yourturn}
 
 % ------------------------------------------------------------------------------------------------------------------------------
 \subsection{Lesson 10: The flag as a system of flexible bodies}
 \label{sec:g10}
+\everyday{A construction kit.  The bodies are parts from a catalogue, each with its own equations of motion, written once and for all.  The joints are the screws.  To change from spherical to fixed corners you change the screws, not the parts.}{none}{}
 The chain works because the legs are thin and round and the joints are at their ends.  For wings, offsets, hinges and twist the general method is needed.  Here is the same flag with it.
 
-\paragraph{Bodies.}  Each leg is one body with $\nu=(v_0,\omega,\dot q_\theta,\dot q_\psi)$: 6 velocities of the frame at its first end and $2n$ of the shapes, equations \eqref{eq:g-FFR}--\eqref{eq:g-U}.  In total $4(6+2n)$ velocities.
+\paragraph{Bodies.}  The arm is a rigid body, equation \eqref{eq:g-NE} with the origin at O and $c$ at its middle: 6 velocities.  Each leg is a flexible body with $\nu=(v_0,\omega,\dot q_f)$: 6 velocities of the frame at its first end and $n$ shapes for each angle, equations
+\eqref{eq:g-FFR}--\eqref{eq:g-U}.  Spherical corners transmit no torque, so $\theta$ and $\psi$ suffice.  Fixed corners twist the legs: a third angle $\phi(s)$ about the axis and the energy $\frac12\int GJ\,\kappa_y^2\,\dd s$ with $\kappa_y=\phi'-\psi'\sin\theta$ are added.
 
-\paragraph{Joints.}  A point at the end of a flexible leg has the velocity $R\,J_t(L)\,\nu$.  The corner joints say that the tip of leg $k$ and the root of leg $k+1$ have the same velocity, and the pivot that the root of leg 1 has none:
-\begin{equation}
-R_kJ_t(L)\,\nu_k-R_{k+1}\begin{bmatrix}1&0&0\end{bmatrix}\nu_{k+1}=0\ (k=1\dots4,\ \text{leg }5=\text{leg }1),\qquad R_1\begin{bmatrix}1&0&0\end{bmatrix}\nu_1=0 . \label{eq:g-flagjoints}
-\end{equation}
-15 rows, as in Lesson~6.  Elastic coordinates take part in the joints through $P(L)$; that is all that flexibility changes there \Sh{\S5.4}.
+\paragraph{Joints.}  A point at the end of a flexible leg has the velocity $R\,J_t(L)\,\nu$, its cross-section the angular velocity $R\,J_r(L)\,\nu$ with $J_r=[\,0\ \ 1\ \ \partial\omega/\partial\dot q_f\,]$.  Spherical joints equate velocities of points (3 rows), clamps also the angular velocities (6 rows):
+\begin{align}
+\text{O:}\quad&R_a\begin{bmatrix}1&0\end{bmatrix}\nu_a=0,\notag\\
+\text{A:}\quad&R_a\begin{bmatrix}1&-\tilde\ell\,\end{bmatrix}\nu_a-R_1\begin{bmatrix}1&0&0\end{bmatrix}\nu_1=0,\qquad\ell=\text{vector from O to A},\notag\\
+\text{corners:}\quad&R_kJ_t(L)\,\nu_k-R_{k+1}\begin{bmatrix}1&0&0\end{bmatrix}\nu_{k+1}=0, \label{eq:g-flagjoints}\\
+\text{fixed corners, also:}\quad&R_kJ_r(L)\,\nu_k-R_{k+1}\begin{bmatrix}0&1&0\end{bmatrix}\nu_{k+1}=0,\notag
+\end{align}
+with $k=1\dots4$ and leg $5=$ leg 1.  That is $6+12=18$ or $6+24=30$ rows, as in Lesson~6.  Elastic coordinates take part through $J_t(L)$ and $J_r(L)$; that is all that flexibility changes in the joints \Sh{\S5.4}.  The right angle of a fixed corner appears nowhere:
+clamps on velocities keep whatever angle the system starts with.
 
-\paragraph{Solution.}  Put the $M_k$ on a block diagonal, stack the rows into $G$ and apply road D, \eqref{eq:g-UK}.  In \code{moyra} (\code{Examples/flag/flag\_moyra.py}):
+\paragraph{Solution.}  Put the mass matrices on a block diagonal, stack the rows into $G$ and apply road D, \eqref{eq:g-UK}.  In \code{moyra} (\code{Examples/flag/flag\_moyra.py}):
 {\small\begin{verbatim}
-beam   = lambda L: EulerChebyshevBeam(L, mu, (I, 2*I, I), EI, 0, EI, n_theta=n, n_psi=n)
+arm    = RigidBody(M_arm, g)                                # 6 x 6 mass matrix about O
 legs   = [FloatingBeamBody(beam(L), g) for L in (W, H, W, H)]
-joints = [Joint("spherical", legs[k], legs[(k+1) % 4], {"at": "tip"}, {"at": "root"})
-          for k in range(4)]
-joints.append(Joint("spherical", GroundBody(), legs[0], {}, {"at": "root"}))
-flag   = MultibodySystem(legs, joints)                      # flag.rhs(t, y)
+joints = [Joint("spherical", GroundBody(), arm),
+          Joint("spherical", arm, legs[0], {"r": [0, La, 0]}, {"at": "root"})]
+corner = "spherical"                                        # or "clamp"
+joints += [Joint(corner, legs[k], legs[(k+1) % 4], {"at": "tip"}, {"at": "root"})
+           for k in range(4)]
+flag   = MultibodySystem([arm, *legs], joints)              # flag.rhs(t, y)
 \end{verbatim}}
 
-\paragraph{Results} (Figure~\ref{fig:flag}).  The two models share no code and no coordinates.  Largest distance between their corners during the first 0.3\,s, chain with 16 segments per leg:
+\paragraph{Results} (Figure~\ref{fig:flag}).  The two models share no code and no coordinates.  Largest distance between their corners during the first 0.1\,s, chain with 16 segments per leg:
 \begin{center}\small
-\begin{tabular}{@{}lrrrr@{}}
+\begin{tabular}{@{}lrrrrrr@{}}
 \toprule
-shapes per bending direction $n$ & 2 & 3 & 4 & 5\\
+ & \multicolumn{3}{c}{spherical corners} & \multicolumn{3}{c}{fixed corners}\\
+shapes per angle $n$ & 2 & 3 & 4 & 2 & 3 & 4\\
 \midrule
-velocities, constraints & 40, 15 & 48, 15 & 56, 15 & 64, 15\\
-distance [mm] & 1.10 & 0.70 & 0.23 & 0.09\\
+velocities & 46 & 54 & 62 & 54 & 66 & 78\\
+constraints & 18 & 18 & 18 & 30 & 30 & 30\\
+distance [mm] & 0.09 & 0.06 & 0.01 & 0.67 & 0.15 & 0.04\\
 \bottomrule
 \end{tabular}
 \end{center}
-The energy changes by less than $10^{-10}$\,J (kinetic energy 0.02\,J).  Rigid and flexible flags move alike during the fall.  When the frame has collapsed and is pulled straight at the lowest point, the flexible legs take up energy, and corner C then rises 18\,cm less.
-The motion is sensitive to small changes, so compare models over short times only.
+The energy changes by less than $10^{-9}$\,J (kinetic energy 0.08\,J).  All versions fall alike for half a second.  Then the arm has passed its lowest point and pulls the frame straight.  With spherical corners the flag collapses to a line and the legs store the energy of the jerk; corner C comes
+back to $-0.40$\,m only.  With fixed corners the frame keeps its area, bends into an S shape and swings back like one body, to $-0.19$\,m.  The motion is sensitive to small changes, so compare models over short times only.
 
 \begin{figure}[ht]
-\centering\includegraphics[width=\linewidth]{flag.png}
-\caption{Flag held at corner A.  Left: flexible legs at four instants.  Middle: height of corner C.  Right: distance between the exact beams and the chain with 16 segments.  Films: \code{python flag\_from\_scratch.py -{}-film}, with \code{-{}-pole} for a flag on a
-pole.}
+\centering\includegraphics[width=0.93\linewidth]{flag.png}
+\caption{Flag at the end of a pendulum arm (thick).  Top: four instants with spherical and with fixed corners.  Bottom left: height of corner C.  Bottom right: distance between the exact beams and the chain.  Films: \code{python flag\_from\_scratch.py -{}-film}, with
+\code{-{}-corners fixed} for the second version.}
 \label{fig:flag}
 \end{figure}
 
 \paragraph{What is missing for a real flag.}  Cloth between the legs, air loads, and contact when legs touch.  Air loads enter as $f$ in \eqref{eq:g-flag} or as $\int J_t\T f\,\dd s$ in \eqref{eq:g-FFR}; that is what Section~\ref{sec:aero} does for a wing.
 
-\begin{yourturn}Write the mass matrix of one leg for $n=1$ in one plane as integrals, and the 15 rows of $G$ as a block matrix.  \emph{Exercise 8:} hang a point mass $m_C$ on corner C.  Which matrices change in Lesson~9, and which in Lesson~10?
+\begin{yourturn}Write the mass matrix of one leg for $n=1$ in one plane as integrals, and the 18 rows of $G$ as a block matrix.  \emph{Exercise 9:} hang a point mass $m_C$ on corner C.  Which matrices change in Lesson~9, and which in Lesson~10?
 \end{yourturn}
 
 % ------------------------------------------------------------------------------------------------------------------------------
@@ -487,6 +737,7 @@ On an empty page, without notes:
 \item from there to multipliers, projection, Lagrange's equations and Udwadia--Kalaba;
 \item the three rows of a spherical joint and their right-hand side;
 \item the equations of a flexible body with a floating frame;
+\item curvature, position and mass matrix of a geometrically exact beam, and the circular arc with one coordinate;
 \item $M$, $K$, $G$ and $b$ of the flag, and its acceleration at release.
 \end{enumerate}
 Then read Section~\ref{sec:symbolic}: it is Lessons 2 to 7 for the wing with a flared hinge, and Section~\ref{sec:minimal} is road~B for the same joint.
@@ -515,16 +766,24 @@ $GJ=0$ because $r_1\perp e_{t1}$ and $(r_2-r_1)\perp e_{t2}$.
 
 \textbf{4.}  For independent rows $C=GM^{-1/2}$ has $C^+=C\T(CC\T)^{-1}$.  Then $M^{-1/2}C^+=M^{-1}G\T(GM^{-1}G\T)^{-1}$, and \eqref{eq:g-UK} is $a=a_f+M^{-1}G\T\lambda$ with the $\lambda$ of \eqref{eq:g-A}.
 
-\textbf{5.}  Three bodies, four spherical joints: $18-12=6$, minus three spins: 3.  Points: B and C have 6 coordinates, minus the lengths AB, BC, CD: 3.
+\textbf{5.}  $30-(5+5\cdot3)=10$, minus four spins (the arm cannot spin any more): 6.  Points: A moves on a circle (1); B, C, D have 9 coordinates, minus the lengths AB, BC, CD, DA: 5; together 6.
 
 \textbf{Curvature (Lesson 7).}  By the rule for composed rotations $\kappa=\theta'e_x+\Rot(e_x,\theta)\T(-\psi'e_z)$, and $\Rot(e_x,\theta)\T e_z=(0,\sin\theta,\cos\theta)$.
 
 \textbf{6.}  $U=\frac12EI\int\psi'^2\dd s$ with $\psi=w'$.  Spherical joints transmit no moment, so $w=w''=0$ at both ends, $w=\sin(\pi s/L)$, and $\omega_1=(\pi/L)^2\sqrt{EI/\mu}$: 20.3\,rad/s for the long and 45.7\,rad/s for the short legs.  The shapes must be able
 to turn at the first joint, which is why the body frame is not fixed to the chord.
 
-\textbf{7.}  All $e_k$ are vertical, so the four rows contain only the vertical components of B, C and D: three unknowns, rank 3.  The four leg forces cannot be determined from \eqref{eq:g-A}, because $GM^{-1}G\T$ is singular.  Road D still gives the motion.  In a
+\textbf{6b.}  $\partial\rho/\partial q=\frac L{q^2}\big(q\sigma\sin q\sigma-1+\cos q\sigma,\ q\sigma\cos q\sigma-\sin q\sigma\big)$; its square is the bracket given in the text.  Integrate over $\sigma$ with $\int_0^1q\sigma\sin q\sigma\,\dd\sigma=\frac{\sin q}q-\cos q$.  The bracket of $m(q)$ starts with
+$q^4/20$ because the terms with $q^0$ and $q^2$ cancel.  Linear theory: $\mu\int_0^L(s^2/2L)^2\dd s=\mu L^3/20$.
+
+\textbf{7.}  All $e_k$ are vertical, so the five rows contain only the vertical components of A, B, C and D: four unknowns, rank 4.  The forces in the two sides of the flag cannot be determined from \eqref{eq:g-A}, because $GM^{-1}G\T$ is singular.  Road D still gives the motion.  In a
 simulation the matrix is badly conditioned near this position.
 
-\textbf{8.}  Lesson 9: add $m_C$ to the diagonal entry of $M$ of node C, and $m_Cg$ to its weight; $K$, $G$, $b$ stay.  Lesson 10: add $m_CJ_t(L)\T J_t(L)$ to the mass matrix of leg 2, $m_CJ_t(L)\T a^*(L)$ to its velocity terms and $m_CJ_t(L)\T R\T g$ to its weight; $G$
+\textbf{8.}  Frame: mass $m_f=2\mu(W+H)$, centre at $(\frac W2,-\frac H2)$ from A, inertia about A $I_A=\mu\,(\frac23W^3+\frac23H^3+HW^2+WH^2)$.  With the fall $v_A$ of A and the turning rate $\Omega$ of the frame:
+\begin{equation*}
+\begin{bmatrix}\frac{m_a}3+m_f&\frac12m_fW\\\frac12m_fW&I_A\end{bmatrix}\begin{bmatrix}\dot v_A\\\dot\Omega\end{bmatrix}=g\begin{bmatrix}\frac{m_a}2+m_f\\\frac12m_fW\end{bmatrix}\quad\Rightarrow\quad \dot v_A=1.223\,g,\quad \dot v_A+W\dot\Omega=1.035\,g\ \text{at B}.
+\end{equation*}
+
+\textbf{9.}  Lesson 9: add $m_C$ to the diagonal entry of $M$ of node C, and $m_Cg$ to its weight; $K$, $G$, $b$ stay.  Lesson 10: add $m_CJ_t(L)\T J_t(L)$ to the mass matrix of leg 2, $m_CJ_t(L)\T a^*(L)$ to its velocity terms and $m_CJ_t(L)\T R\T g$ to its weight; $G$
 stays.  Or define a rigid body $m_C$ and one more spherical joint.
 }

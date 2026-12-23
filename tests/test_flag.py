@@ -1,4 +1,4 @@
-"""Example of the quick start guide in the report: flag frame of four flexible legs with spherical joints, hanging from one corner.
+"""Example of the quick start guide in the report: flag of four flexible legs at the end of a pendulum arm, corners spherical or fixed.
 
 Every formula and number that the guide asks the reader to derive is checked here."""
 import pathlib
@@ -13,7 +13,8 @@ from flag_from_scratch import PROP, Flag  # noqa: E402
 from flag_moyra import FlexibleFlag  # noqa: E402
 from moyra.beam import section as S  # noqa: E402
 from moyra.beam.euler_beam import EulerChebyshevBeam  # noqa: E402
-from moyra.multibody.bodies import RigidBody, quaternion_rotation  # noqa: E402
+from moyra.multibody import GroundBody, Joint, MultibodySystem  # noqa: E402
+from moyra.multibody.bodies import RigidBody, quaternion_rotation, skew  # noqa: E402
 from moyra.multibody.system import udwadia_kalaba  # noqa: E402
 
 G = 9.81
@@ -46,37 +47,87 @@ def test_rod_described_by_its_end_points():
     assert np.isclose((m * G / 2) / (m / 3), 1.5 * G)
 
 
-def test_rigid_flag_by_hand():
+MU, W, H, LA, MA = (PROP[k] for k in ("m", "W", "H", "La", "ma"))
+
+
+def test_release_of_the_rigid_flag_by_hand():
+    """Lesson 9: accelerations of the corners at release from rest, rigid legs, spherical corners."""
     flag = Flag(1)
-    W, H = PROP["W"], PROP["H"]
-    acc, lam = flag.accelerations(flag.r0, 0 * flag.r0)
-    a = G * (W + H) / (2 * W / 3 + H)
-    assert np.isclose(a, 1.25 * G) and np.allclose(acc, [[0, 0, 0], [0, 0, -a], [0, 0, -a], [0, 0, 0]], atol=1e-10)
-    assert 3 * flag.free.size - flag.n == 5  # nine coordinates, four lengths
-    # Gruebler: four legs, five spherical joints: 24 - 15 = 9, of which four are spins of the legs about themselves
-    beams = FlexibleFlag(1)
-    A = beams.system.constraint_matrix(beams.system.split(beams.initial_state())[0])
-    assert np.linalg.matrix_rank(A) == 15 and 4 * 6 - 15 == 9
-    # an undeformed elastic leg has no bending moment yet: free fall of everything that is not held
-    soft = Flag(8)
-    acc = soft.accelerations(soft.r0, 0 * soft.r0)[0]
-    assert np.allclose(acc[[8, 16]], [0, 0, -G], atol=0.02)
-    # hanging straight down the four length constraints are dependent
-    P = np.array([[0, 0, 0], [0, 0, -W], [0, 0, -W - H], [0, 0, -H]], dtype=float)
-    rank = lambda r: np.linalg.matrix_rank(flag.constraints(r, 0 * r)[0].reshape(4, -1))
-    assert rank(P) == 3 and rank(flag.r0) == 4
+    acc = flag.accelerations(flag.r0, 0 * flag.r0)[0]
+    q = 2 * W / 3 + H
+    aA, aB = np.linalg.solve([[MA / 3 + MU * q, MU * W / 3], [MU * W / 3, MU * q]], [G * (MA / 2 + MU * (W + H)), G * MU * (W + H)])
+    assert np.allclose(acc[:, 2], [-aA, -aB, -aB, -aA, 0]) and np.allclose(acc[:, :2], 0, atol=1e-10)
+    assert np.isclose(aA, 1.277 * G, rtol=1e-3) and np.isclose(aB, 0.931 * G, rtol=1e-3)
+    # an undeformed elastic leg has no bending moment yet: corner B falls freely, with both kinds of corners; arm and leg D-A move together
+    for corners in ("spherical", "fixed"):
+        soft = Flag(16, corners)
+        acc = soft.accelerations(soft.r0, 0 * soft.r0)[0]
+        assert np.isclose(acc[16, 2], -G, rtol=1e-3) and np.isclose(acc[0, 2], -G * (MA / 2 + MU * H) / (MA / 3 + MU * H), rtol=0.03)
 
 
-def test_chain_conserves_energy_and_lengths():
-    flag, t = Flag(4), np.linspace(0, 1.0, 11)
+def test_release_of_the_rigid_frame_by_hand():
+    """Exercise 5: rigid frame (fixed corners, rigid legs) on the arm, against two rigid bodies in moyra."""
+    mf, IA = 2 * MU * (W + H), MU * (2 * W**3 / 3 + 2 * H**3 / 3 + H * W**2 + W * H**2)
+    aA, dOm = np.linalg.solve([[MA / 3 + mf, mf * W / 2], [mf * W / 2, IA]], [G * (MA / 2 + mf), G * mf * W / 2])
+    six = lambda m, c, J: np.block([[m * np.eye(3), -m * skew(c)], [m * skew(c), J]])
+    J = np.zeros((3, 3))
+    for a, b in (((0, 0), (W, 0)), ((W, 0), (W, -H)), ((W, -H), (0, -H)), ((0, -H), (0, 0))):
+        x, w = np.polynomial.legendre.leggauss(3)
+        for xi, wi in zip((x + 1) / 2, w / 2):
+            p = np.array([a[0] + xi * (b[0] - a[0]), 0, a[1] + xi * (b[1] - a[1])])
+            J += MU * np.hypot(b[0] - a[0], b[1] - a[1]) * wi * (p @ p * np.eye(3) - np.outer(p, p))
+    assert np.isclose(J[1, 1], IA)
+    arm = RigidBody(six(MA, np.array([LA / 2, 0, 0]), np.diag([1e-9, MA * LA**2 / 3, MA * LA**2 / 3])), (0, 0, -G))
+    frame = RigidBody(six(mf, np.array([W / 2, 0, -H / 2]), J), (0, 0, -G))
+    s = MultibodySystem([arm, frame], [Joint("spherical", GroundBody(), arm), Joint("spherical", arm, frame, {"r": [LA, 0, 0]})])
+    a = s.rhs(0, s.pack([arm.initial_state(), frame.initial_state()], [], [np.zeros(6)] * 2))[8:]
+    assert np.isclose(a[8], -aA) and np.isclose(a[10], dOm)  # vertical acceleration of A; rotation about y lowers B
+    assert np.isclose(aA, 1.223 * G, rtol=1e-3) and np.isclose(aA + W * dOm, 1.035 * G, rtol=1e-3)
+
+
+def test_counting():
+    flag = Flag(1)
+    assert 3 * (flag.n - 1) - flag.n == 7  # twelve coordinates, five lengths
+    for corners, rows, n in (("spherical", 18, 1), ("fixed", 30, 2)):
+        beams = FlexibleFlag(n, corners)
+        A = beams.system.constraint_matrix(beams.system.split(beams.initial_state())[0])
+        assert A.shape[0] == rows == np.linalg.matrix_rank(A)
+    # rigid legs: columns of the six rigid velocities only; the fourth clamp of a closed ring is redundant
+    first = beams.system.ou[:-1]
+    assert np.linalg.matrix_rank(A[:, (first[:, None] + np.arange(6)).ravel()]) == 24
+    # Gruebler: five bodies, six spherical joints: 30 - 18 = 12, of which five are spins
+    # hanging straight down the five length constraints are dependent
+    down = np.zeros((5, 3))
+    down[:4, 2] = -LA - np.array([0, W, W + H, H])
+    rank = lambda r: np.linalg.matrix_rank(flag.constraints(r, 0 * r)[0].reshape(5, -1))
+    assert rank(down) == 4 and rank(flag.r0) == 5
+
+
+@pytest.mark.parametrize("corners", ("spherical", "fixed"))
+def test_chain_conserves_energy_and_lengths(corners):
+    flag, t = Flag(4, corners), np.linspace(0, 0.6, 7)
     r, v = flag.simulate(t)
-    E = np.sum(flag.energy(r, v), axis=0)
-    assert np.ptp(E) < 1e-9 * np.max(flag.energy(r, v)[0])
+    parts = flag.energy(r, v)
+    assert np.ptp(np.sum(parts, axis=0)) < 1e-9 * np.max(parts[0]) and np.max(parts[1]) > 1e-3
     assert np.abs(np.linalg.norm(r[:, flag.b] - r[:, flag.a], axis=2) - flag.h).max() < 1e-8
-    e = r[-1][flag.b] - r[-1][flag.a]  # momentum law of the whole flag: weight and the pull of the two legs at corner A
-    acc, lam = flag.accelerations(r[-1], v[-1])
-    pivot = flag.M[0] @ acc + flag.K[0] @ r[-1] - flag.weight[0] - (lam[-1] * e[-1] - lam[0] * e[0])
-    assert np.allclose(flag.M.sum(0) @ acc, flag.weight.sum(0) + pivot, atol=1e-10)
+    acc, _ = flag.accelerations(r[-1], v[-1])  # momentum law of the whole flag about the pivot: only the weight has a moment
+    x = r[-1]
+    H_dot = np.einsum("ni,nm,mj->ij", x, flag.M, acc)
+    assert np.allclose(H_dot - H_dot.T, np.einsum("ni,nj->ij", x, flag.weight) - np.einsum("nj,ni->ij", x, flag.weight), atol=1e-9)
+
+
+def test_corner_energy():
+    """Lesson 9: gradient, and no energy in rigid motions."""
+    flag = Flag(6, "fixed")
+    r = flag.r0 + 0.004 * np.random.default_rng(0).normal(size=flag.r0.shape)
+    F, h = flag.internal(r), 1e-6
+    V = lambda q: float(flag.energy(q, 0 * q)[1])
+    for i, k in ((0, 1), (1, 2), (5, 0), (12, 1), (23, 0)):
+        d = np.zeros_like(r)
+        d[i, k] = h
+        assert np.isclose((V(r + d) - V(r - d)) / (2 * h), F[i, k], rtol=1e-5, atol=1e-8)
+    R = Rotation.from_rotvec([0.4, -1.1, 0.7]).as_matrix()
+    assert np.isclose(V(r @ R.T + [1, 2, 3]), V(r)) and abs(V(flag.r0)) < 1e-12
 
 
 def test_beam_formulas_of_the_guide():
@@ -120,20 +171,114 @@ def test_position_stations_and_quaternions():
         assert np.allclose(quaternion_rotation(RigidBody.initial_state(R)), R, atol=1e-13)
 
 
-@pytest.mark.parametrize("n, tol", [(2, 0.4e-3), (4, 0.1e-3)])
-def test_flexible_flag_agrees_with_the_chain(n, tol):
-    """Two independent models: exact beams with Udwadia-Kalaba joints, and point coordinates with constant matrices."""
-    t = np.linspace(0, 0.1, 5)
-    flag = FlexibleFlag(n)
+@pytest.mark.parametrize("corners, n, tol", [("spherical", 2, 0.3e-3), ("spherical", 4, 0.03e-3), ("fixed", 2, 0.8e-3), ("fixed", 3, 0.2e-3)])
+def test_flexible_flag_agrees_with_the_chain(corners, n, tol):
+    """Two independent models: exact beams with Udwadia-Kalaba joints, and point coordinates with a constant mass matrix."""
+    t = np.linspace(0, 0.1, 6)
+    flag = FlexibleFlag(n, corners)
     Y = flag.simulate(t)
-    r = Flag(16).simulate(t)[0]
-    assert np.linalg.norm(r[:, ::16] - flag.points(Y, 4)[:, ::4], axis=2).max() < tol
-    assert np.ptp([flag.energy(y) for y in Y.T]) < 1e-9 and max(flag.gaps(y).max() for y in Y.T) < 1e-8
+    r = Flag(16, corners).simulate(t)[0]
+    assert np.linalg.norm(r[:, :64:16] - flag.points(Y, 4)[:, :16:4], axis=2).max() < tol
+    assert np.ptp([flag.energy(y) for y in Y.T]) < 2e-9
+    gap, turn = flag.errors(Y[:, -1])
+    assert gap < 1e-7 and turn < 1e-7
 
 
-def test_flag_on_a_pole():
-    flag, t = Flag(4, pole=True), np.linspace(0, 0.5, 6)
-    r, v = flag.simulate(t, omega=(0, 0, 2.0))
-    E = np.sum(flag.energy(r, v), axis=0)
-    assert np.ptp(E) < 1e-8 * np.max(flag.energy(r, v)[0]) and np.allclose(r[:, 12:], flag.r0[12:])
-    assert flag.tension(r[0], v[0]).size == 12
+# ---------------------------------------------------------------------- the geometrically exact beam, derived in the guide
+RX, RY, RZ = (lambda a, e=e: Rotation.from_rotvec(a * np.eye(3)[e]).as_matrix() for e in range(3))
+
+
+def section(a, da, ad):
+    """Everything the guide derives for one cross-section: triad, curvature and its matrix, rate matrix and its derivative, axis derivatives."""
+    th, ps, ph = a
+    c, s = np.cos, np.sin
+    E = RZ(-ps) @ RX(th) @ RY(ph)
+    H = np.array([[c(ph), c(th) * s(ph), 0], [0, -s(th), 1], [s(ph), -c(th) * c(ph), 0]])
+    N = np.column_stack([RZ(-ps)[:, 0], [0, 0, -1], E[:, 1]])
+    e1 = np.column_stack([[-s(th) * s(ps), -s(th) * c(ps), c(th)], [c(th) * c(ps), -c(th) * s(ps), 0], np.zeros(3)])  # d e_y / d a
+    e2 = -ad[0] ** 2 * E[:, 1] - ad[1] ** 2 * np.array([c(th) * s(ps), c(th) * c(ps), 0]) + 2 * ad[0] * ad[1] * np.array([-s(th) * c(ps), s(th) * s(ps), 0])
+    N_dot = np.column_stack([-ad[1] * np.array([s(ps), c(ps), 0]), np.zeros(3), e1 @ ad])
+    dkap = np.array([[-da[1] * s(th) * s(ph), 0, da[1] * c(th) * c(ph) - da[0] * s(ph)], [-da[1] * c(th), 0, 0],
+                     [da[1] * s(th) * c(ph), 0, da[1] * c(th) * s(ph) + da[0] * c(ph)]])  # d kappa / d a
+    return E, H, N, e1, e2, N_dot, dkap
+
+
+def test_exact_beam_section_formulas():
+    rng = np.random.default_rng(5)
+    a, da, ad = rng.normal(size=(3, 3)) * 0.6
+    E, H, N, e1, e2, N_dot, dkap = section(a, da, ad)
+    q = a[:, None]
+    assert np.allclose(E, S.E_fn(*q)[:, :, 0]) and np.allclose(N, S.N_fn(*q)[:, :, 0]) and np.allclose(e1, S.dey_fn(*q)[:, :, 0])
+    h = 1e-6
+    tri = lambda v: section(v, da, ad)[0]
+    vee = lambda K: np.array([K[2, 1], K[0, 2], K[1, 0]])
+    assert np.allclose(vee(E.T @ (tri(a + h * da) - tri(a - h * da)) / (2 * h)), H @ da, atol=1e-8)
+    assert np.allclose(vee((tri(a + h * ad) - tri(a - h * ad)) / (2 * h) @ E.T), N @ ad, atol=1e-8)
+    assert np.allclose((section(a + h * ad, da, ad)[2] - section(a - h * ad, da, ad)[2]) / (2 * h), N_dot, atol=1e-8)
+    assert np.allclose((section(a + h * ad, da, ad)[3] - section(a - h * ad, da, ad)[3]) / (2 * h) @ ad, e2, atol=1e-8)
+    assert np.allclose(np.column_stack([(section(a + h * d, da, ad)[1] - section(a - h * d, da, ad)[1]) @ da / (2 * h) for d in np.eye(3)]), dkap, atol=1e-8)
+    Q = Rotation.random(rng=1).as_matrix()  # the curvature does not see a rigid rotation
+    assert np.allclose((Q @ E).T @ (Q @ tri(a + h * da)), E.T @ tri(a + h * da))
+
+
+def test_exact_beam_equations_of_the_guide():
+    """Mass matrix, velocity forces, elastic forces and weight of a floating beam, assembled exactly as written in the guide."""
+    L, mu, I, K = 0.8, 0.3, (2e-3, 3e-3, 4e-3), np.diag([2.0, 1.1, 3.0])
+    beam = EulerChebyshevBeam(L, mu, I, K[0, 0], K[1, 1], K[2, 2], n_theta=2, n_psi=2, n_phi=1, n_s=12, n_g=12)
+    from moyra.beam.shapes import shape_set
+
+    rng = np.random.default_rng(6)
+    q, nu, g0 = rng.normal(size=5) * 0.3, rng.normal(size=11), rng.normal(size=3)
+    v0, w0, qd = nu[:3], nu[3:6], nu[6:]
+    x, w = np.polynomial.legendre.leggauss(12)
+
+    def shapes(s):
+        B, dB = np.zeros((3, 5)), np.zeros((3, 5))
+        for fam, (n, off) in enumerate(((2, 0), (2, 2), (1, 4))):
+            b, d = shape_set(n, [s], L)
+            B[fam, off : off + n], dB[fam, off : off + n] = b[:, 0], d[:, 0]
+        return B, dB
+
+    M, f, dU, Qg = np.zeros((11, 11)), np.zeros(11), np.zeros(5), np.zeros(11)
+    for si, Wi in zip(L / 2 * (1 + x), L / 2 * w):
+        p, P, pdd = np.zeros(3), np.zeros((3, 5)), np.zeros(3)
+        for sj, wj in zip(si / 2 * (1 + x), si / 2 * w):
+            B, dB = shapes(sj)
+            E, _, _, e1, e2, _, _ = section(B @ q, dB @ q, B @ qd)
+            p, P, pdd = p + wj * E[:, 1], P + wj * e1 @ B, pdd + wj * e2
+        B, dB = shapes(si)
+        ad = B @ qd
+        E, H, N, _, _, N_dot, dkap = section(B @ q, dB @ q, ad)
+        Jt, Jr = np.hstack([np.eye(3), -skew(p), P]), np.hstack([np.zeros((3, 3)), np.eye(3), N @ B])
+        acc = np.cross(w0, v0) + np.cross(w0, np.cross(w0, p)) + 2 * np.cross(w0, P @ qd) + pdd
+        alpha, Om, Th = N_dot @ ad + np.cross(w0, N @ ad), w0 + N @ ad, E @ np.diag(I) @ E.T
+        M += Wi * (mu * Jt.T @ Jt + Jr.T @ Th @ Jr)
+        f += Wi * (mu * Jt.T @ acc + Jr.T @ (Th @ alpha + np.cross(Om, Th @ Om)))
+        dU += Wi * (dB.T @ H.T + B.T @ dkap.T) @ K @ H @ dB @ q
+        Qg += Wi * mu * Jt.T @ g0
+    M1, f1 = beam.mass_force_floating(q, nu)
+    assert np.allclose(M, M1, rtol=1e-9, atol=1e-10) and np.allclose(dU, beam.elastic(q)[1], rtol=1e-9)
+    assert np.allclose(f + np.r_[np.zeros(6), dU], f1, rtol=1e-8, atol=1e-9) and np.allclose(Qg, beam.gravity_wrench_floating(q, g0), rtol=1e-9)
+    M2, f2 = beam.mass_force(q, qd)  # clamped: lower right block, no motion of the frame
+    assert np.allclose(M[6:, 6:], M2, rtol=1e-9)
+
+
+def test_beam_with_one_coordinate():
+    """The beam that can be solved by hand: psi = q s / L, a circular arc."""
+    L, mu, EI = 1.3, 0.7, 2.0
+    m = lambda q: mu * L**3 * (q**2 / 3 + 2 + 2 * np.cos(q) - 4 * np.sin(q) / q) / q**4
+    x, w = np.polynomial.legendre.leggauss(30)
+    s, W = L / 2 * (1 + x), L / 2 * w
+    for q in (0.4, 2.0, 2 * np.pi):
+        p = lambda q: np.stack([L / q * (1 - np.cos(q * s / L)), L / q * np.sin(q * s / L)])
+        P = (p(q + 1e-5) - p(q - 1e-5)) / 2e-5
+        assert np.isclose(mu * W @ (P**2).sum(0), m(q), rtol=1e-8)
+    assert np.isclose(m(0.05), mu * L**3 / 20, rtol=1e-3)  # small angles: w = q s^2 / (2 L)
+    # an end moment 2 pi EI / L closes the beam to a full circle
+    tip = []
+    for n in (4, 6, 8):
+        b = EulerChebyshevBeam(L, mu, (0, 0, 0), EI, 0, EI, n_theta=0, n_psi=n, n_s=24, n_g=24)
+        BL = b.Bmat[1][:, b.i_L]
+        qs = np.linalg.solve(b.stiffness_matrix(), 2 * np.pi * EI / L * BL)
+        tip.append(np.linalg.norm(b.tip(qs)[0]))
+    assert tip[0] > tip[1] > tip[2] and tip[2] < 2e-3 * L

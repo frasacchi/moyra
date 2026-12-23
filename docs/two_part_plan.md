@@ -111,12 +111,14 @@ mean-axis/free-free mode-shape reduction of the floating beam.
 
 ### Quick start guide   **done** (`docs/eom_report/quick_start.tex`, `Examples/flag/`)
 
-Course from Newton's laws to flexible multibody systems, section 14 of the report.  Final example: flag of four flexible legs with spherical joints, held at one
-corner; `flag_from_scratch.py` (points, constant matrices, numpy only) and `flag_moyra.py` (exact beams, Udwadia-Kalaba) agree to 0.1 mm.
+Course from Newton's laws to flexible multibody systems, section 14 of the report, with the full derivation of the geometrically exact beam.  Final example: flag of
+four flexible legs at the end of a rigid pendulum arm, corners spherical or fixed; `flag_from_scratch.py` (points, numpy only) and `flag_moyra.py` (exact beams,
+Udwadia-Kalaba) agree to 0.04 mm.
 
-    python Examples/flag/flag_from_scratch.py --film [--pole] [--N 1]
-    python Examples/flag/flag_moyra.py --n 3
+    python Examples/flag/flag_from_scratch.py --film [--corners fixed] [--N 1]
+    python Examples/flag/flag_moyra.py --n 3 [--corners fixed]
     python Examples/flag/flag_figure.py
+    python docs/eom_report/textbook_figures.py        # crops the textbook figures from your own PDFs (not in git, private study only)
 
 Tests: `tests/test_flag.py`.
 

@@ -22,5 +22,6 @@ setup(
     url='https://github.com/fh9g12/moyra',
     license='MIT',
     install_requires=['sympy','numpy','scipy'],
+    extras_require={'compiled': ['jax']},  # moyra.compiled only
 )
 

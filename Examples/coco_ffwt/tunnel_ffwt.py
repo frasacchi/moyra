@@ -1,6 +1,7 @@
 """Wind-tunnel wing with flared folding wingtip (paper, section VII, Table 2) and its export for the continuation in MATLAB/COCO.
 
     python tunnel_ffwt.py                  # writes the class @TUNNEL_FFWT and tunnel_ffwt_start.mat next to this file
+    python tunnel_ffwt.py --compiled       # the same model compiled with JAX, in compiled/TUNNEL_FFWT_C (needs JAX and MATLAB with a C compiler)
     python tunnel_ffwt.py --frequencies    # wind-off frequencies against Table 3 of the paper
 
 Sources of the data:
@@ -134,10 +135,30 @@ def export(folder=HERE, U=10.0, Aoa=np.radians(5.0)):
     return ae, X, path
 
 
+def export_compiled(folder=HERE / "compiled" / "TUNNEL_FFWT_C", U=10.0, Aoa=np.radians(5.0), build=True):
+    """The class of :func:`export` with compiled ``get_dXdt, get_dFdX, get_dFdP``; all other functions (mesh, loads, film) stay the same."""
+    from moyra.compiled.matlab import export as export_folder
+    from moyra.compiled.wing import CompiledWing
+
+    ae = tunnel_model()
+    ae.set_values(U_inf=U, Aoa=Aoa)
+    X = ae.equilibrium()
+    folder = pathlib.Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    cls = ae.export_matlab(str(folder), folder.name)
+    states = X[:, None] + 1e-2 * np.random.default_rng(0).standard_normal((ae.nX, 3)) * [0.0, 1.0, 5.0]
+    return export_folder(CompiledWing(ae), folder, folder.name, X, free=("U_inf", "Aoa", "Sweep_f"), T=ae.scaling(), class_folder=cls, states=states,
+                         extra=dict(U0=U, Aoa0=Aoa, fold=ae.nz), build=build)
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--frequencies", action="store_true", help="compare the wind-off frequencies with Table 3")
-    if ap.parse_args().frequencies:
+    ap.add_argument("--compiled", action="store_true", help="export the compiled class")
+    a = ap.parse_args()
+    if a.frequencies:
         frequencies()
+    elif a.compiled:
+        print("written", export_compiled())
     else:
         print("written", export()[2])

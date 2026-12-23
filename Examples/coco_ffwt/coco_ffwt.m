@@ -1,9 +1,11 @@
-function out = coco_ffwt(steps, coco_dir)
+function out = coco_ffwt(steps, coco_dir, model)
 %COCO_FFWT Numerical continuation of the tunnel model with a flared folding wingtip
 %
 %   out = coco_ffwt                       runs all steps
 %   out = coco_ffwt({'ep','hopf'})        runs some of them; later steps read the stored results of earlier ones
 %   out = coco_ffwt(steps, coco_dir)      folder of COCO (default: coco_2025January28 next to the moyra checkout)
+%   out = coco_ffwt(steps, [], 'TUNNEL_FFWT_C')   the compiled class (python tunnel_ffwt.py --compiled); its data and results are kept in the
+%                                         folder compiled, apart from those of the class TUNNEL_FFWT
 %
 %   'ep'     equilibria against the airspeed at three root angles of attack; Hopf points
 %   'hopf'   Hopf curves (flutter boundary) in the plane airspeed - root angle of attack
@@ -23,12 +25,15 @@ function out = coco_ffwt(steps, coco_dir)
 % equations contain the square of the Jacobian.  Run tunnel_ffwt.py first to export the class.
 if nargin < 1 || isempty(steps), steps = {'ep','hopf','sweep','lco','plot'}; end
 here = fileparts(mfilename('fullpath'));
-if nargin < 2, coco_dir = fullfile(here,'..','..','..','coco_2025January28'); end
-assert(isfolder(fullfile(here,'@TUNNEL_FFWT')),'Export the model first: python tunnel_ffwt.py')
+if nargin < 2 || isempty(coco_dir), coco_dir = fullfile(here,'..','..','..','coco_2025January28'); end
+if nargin < 3, model = 'TUNNEL_FFWT'; end
+compiled = ~strcmp(model,'TUNNEL_FFWT');  work = here;  start = fullfile(here,'tunnel_ffwt_start.mat');
+if compiled, work = fullfile(here,'compiled');  addpath(fullfile(work,model));  start = fullfile(work,model,'start.mat'); end
+assert(isfile(start),'Export the model first: python tunnel_ffwt.py, or python tunnel_ffwt.py --compiled')
 run(fullfile(coco_dir,'startup.m')); addpath(here)
-old = cd(here); restore = onCleanup(@() cd(old));
-s = load('tunnel_ffwt_start.mat');
-p = TUNNEL_FFWT();
+old = cd(work); restore = onCleanup(@() cd(old));
+s = load(start);
+p = feval(model);
 names = {'U_inf','Aoa',{'Sweep_w','Sweep_f'}};            % the last one moves both sweeps together
 T = s.T;  iT = inv(T);
 fun = {@(y,q) iT*get_dXdt(p,T*y,names,q), @(y,q) pagemtimes(pagemtimes(iT,get_dFdX(p,T*y,names,q)),T), ...

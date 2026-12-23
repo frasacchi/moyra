@@ -76,7 +76,9 @@ $\tilde a$ or $\sk a$ is the matrix of the cross product, $\tilde a\,b=a\times b
 % ------------------------------------------------------------------------------------------------------------------------------
 \subsection{Lesson 1: Newton's laws and what follows by adding}
 \label{sec:g1}
-\everyday{Two skaters stand on the ice and push each other away.  However hard they push, the point midway between them (for equal masses) stays where it is: internal forces cancel in pairs.  That is \eqref{eq:g-lin}.  For the same reason you cannot
+\everyday{Two skaters stand on the ice and push each other away.  However hard they push, the point midway between them (for equal masses) stays where it is: internal forces cancel in pairs.  That is \eqref{eq:g-lin}.
+The two forces need not be \emph{made} equal, they always are: law~III.  Even if only one skater pushes and the other one stands limp, both feel the same force at every instant.  With unequal masses the force is still the same, but the lighter skater moves away faster; then the centre of mass, which lies closer to the heavier one, stays in place, not the midpoint.  Only a force from \emph{outside} the pair can move it: skates that grip the ice, or a hand on the wall.
+For the same reason you cannot
 speed up a train by pushing against the wall of the carriage from inside.
 
 Angular momentum: if the push between the skaters did \emph{not} act along the line joining them, they would start to spin about each other from nothing.  Nobody has ever seen this; the strong form of law III forbids it.}{none}{}
@@ -788,7 +790,7 @@ distance [mm] & 0.09 & 0.06 & 0.01 & 0.67 & 0.15 & 0.04\\
 \end{tabular}
 \end{center}
 All versions fall alike for half a second.  Then the arm has passed its lowest point and pulls the frame straight.  With spherical corners the flag collapses to a line and the legs store the energy of the jerk; corner C comes
-back to $-0.40$\,m only.  With fixed corners the frame keeps its area, bends into an S shape and swings back like one body, to $-0.19$\,m.  The motion is sensitive to small changes, so compare models over short times only.
+back to $-0.40$\,m only.  With fixed corners the frame keeps its area, bends into an S shape and swings back like one body, to $-0.19$\,m.  The motion is sensitive to small changes, so compare models over short times only: with spherical corners a change of the start rate by $10^{-9}$\,rad/s moves a corner by 5\,cm after 1.5\,s (Section~\ref{sec:flagcompiled}).
 
 \begin{figure}[ht]
 \centering\includegraphics[width=0.93\linewidth]{flag.png}
@@ -809,7 +811,7 @@ exact beams, $n=3$ & $6\cdot10^{-5}$ & $3\cdot10^{-9}$ & \\
 \bottomrule
 \end{tabular}
 \end{center}
-The exact beams need the smaller tolerance once the frame has collapsed and the legs whirl, after about 0.5\,s; until then $10^{-6}$ is enough ($2\cdot10^{-9}$\,J).  \code{flag\_moyra.py} uses $10^{-8}$.  With fixed corners they were followed for 0.2\,s only ($4\cdot10^{-10}$\,J).
+The exact beams need the smaller tolerance once the frame has collapsed and the legs whirl, after about 0.5\,s; until then $10^{-6}$ is enough ($2\cdot10^{-9}$\,J).  \code{flag\_moyra.py} uses $10^{-8}$.  With fixed corners this program followed them for 0.2\,s only ($4\cdot10^{-10}$\,J); the compiled model of Section~\ref{sec:flagcompiled} needs seconds instead of minutes and keeps the energy to $5\cdot10^{-12}$\,J during the whole 1.5\,s.
 \begin{incode}
 \code{python flag\_energy.py} repeats the check, \code{-{}-long} includes the 1.5\,s of the exact beams.
 \end{incode}

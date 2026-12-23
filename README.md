@@ -33,6 +33,9 @@ python <directory of the setup.py file>/setup.py develop
 ```
 This will install the package locally but respond to local file changes.
 
+## Compiled models (optional)
+`moyra.compiled` traces a multibody system with JAX and writes C code with exact Jacobians, for Python or as a MATLAB class folder that is ready to run (also with continuation codes such as COCO). Install it with `pip install moyra[compiled]`; the exported folders need neither JAX nor Python. See `Examples/flag/flag_compiled.py`, `Examples/coco_ffwt/tunnel_ffwt.py --compiled` and the section "Compiled models" of `docs/eom_report`.
+
 ## Examples
 Examples can be found in the examples folder in the github repository
 

@@ -836,6 +836,25 @@ class SymbolicMultibodySystem:
 
         ``vectorised``: ``U`` is ``(2 n, K)``, entries of ``P`` are scalars or arrays of length ``K``; results get a leading axis ``K``.
         """
+        lib = dict(sin=np.sin, cos=np.cos, sqrt=np.sqrt, atan2=np.arctan2, tan=np.tan) if vectorised else vars(math)
+        run, shapes = self.straight_line(outputs, lib)
+        if not vectorised:
+            return lambda U, P: [np.array(o, dtype=float).reshape(s) for o, s in zip(run([float(a) for a in U], P), shapes)]
+
+        def fun(U, P):
+            out = []
+            for o, s in zip(run(U, P), shapes):
+                a = np.zeros((len(o), U.shape[1]), dtype=np.result_type(U, float, *(np.asarray(v).dtype for v in P)))
+                for i, val in enumerate(o):
+                    a[i] = val
+                out.append(np.moveaxis(a, 0, -1).reshape((U.shape[1],) + s))
+            return out
+
+        return fun
+
+    def straight_line(self, outputs, lib):
+        """``(fun, shapes)``: ``fun(U, P)`` returns the entries of every expression as a list (row by row), evaluated with the elementary functions in the
+        dictionary ``lib`` -- of ``math``, NumPy or JAX."""
         exprs = [sp.Matrix(e) if isinstance(e, sp.MatrixBase) else sp.Matrix([e]) for e in outputs]
         rep = {**{self.p.q[i]: sp.Symbol(f"U[{i}]") for i in range(self.n)},
                **{self.p.qd[i]: sp.Symbol(f"U[{self.n + i}]") for i in range(self.n)},
@@ -847,23 +866,9 @@ class SymbolicMultibodySystem:
         for k, m in enumerate(exprs):
             lines.append(f"    o{k} = [{', '.join(pr.doprint(x.xreplace(rep)) for x in m)}]")
         lines.append(f"    return ({' '.join(f'o{k},' for k in range(len(exprs)))})")
-        lib = dict(sin=np.sin, cos=np.cos, sqrt=np.sqrt, atan2=np.arctan2, tan=np.tan) if vectorised else vars(math)
         ns = {k: lib[k] for k in ("sin", "cos", "tan", "sqrt", "atan2") if k in lib}
         exec("\n".join(lines), ns)
-        shapes = [m.shape for m in exprs]
-        if not vectorised:
-            return lambda U, P: [np.array(o, dtype=float).reshape(s) for o, s in zip(ns["fun"]([float(a) for a in U], P), shapes)]
-
-        def fun(U, P):
-            out = []
-            for o, s in zip(ns["fun"](U, P), shapes):
-                a = np.zeros((len(o), U.shape[1]), dtype=np.result_type(U, float, *(np.asarray(v).dtype for v in P)))
-                for i, val in enumerate(o):
-                    a[i] = val
-                out.append(np.moveaxis(a, 0, -1).reshape((U.shape[1],) + s))
-            return out
-
-        return fun
+        return ns["fun"], [m.shape for m in exprs]
 
     def _function(self, key, outputs, vectorised=False):
         if (key, vectorised) not in self._numeric:

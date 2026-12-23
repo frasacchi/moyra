@@ -1,0 +1,199 @@
+% Section "Compiled models"; numbers from tests/test_compiled.py, Examples/flag/flag_compiled.py, coco_flag.m and coco_ffwt.m
+\section{Compiled models: JAX, C and a MATLAB folder that is ready to run}
+\label{sec:compiled}
+JAX records what a Python function does with its numbers and can differentiate the record exactly.  Here it is used as a \emph{translator}: the equations are written once in Python, JAX supplies the record and its derivatives, and
+\code{moyra.compiled} writes the record as plain C.  The result runs in Python, or as a MATLAB class with exact Jacobians in the form that COCO expects.  MATLAB then needs neither Python nor JAX.
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize,>={Stealth[length=5pt]},b/.style={draw,rounded corners=2pt,align=center,minimum height=1.05cm,inner sep=4pt,fill=black!4},node distance=0.55cm]
+\node[b] (a) {moyra model\\(bodies, joints, air)};
+\node[b,right=of a] (b) {JAX: list of operations\\of $F$, $\partial F/\partial X$, $\partial F/\partial p$};
+\node[b,right=of b] (c) {C code\\(no library)};
+\node[b,right=of c] (d) {MATLAB class\\with MEX file};
+\node[b,right=of d] (e) {\code{ode15s}, COCO};
+\draw[->] (a)--(b);\draw[->] (b)--(c);\draw[->] (c)--(d);\draw[->] (d)--(e);
+\end{tikzpicture}
+\end{center}
+
+\subsection{What is gained}
+\label{sec:speed}
+\begin{center}\small
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+time for one state & & before & compiled & factor\\
+\midrule
+flag, spherical corners (110 states), Python & $F$ & 8.1\,ms & 0.05\,ms & 160\\
+flag, fixed corners (134 states), Python & $F$ & 9.2\,ms & 0.09\,ms & 100\\
+\quad the same in MATLAB & $F$, $\partial F/\partial X$ & --- & 0.09, 1.5\,ms & \\
+tunnel wing (72 states), MATLAB & $F$ & 2.1\,ms & 0.055\,ms & 38\\
+ & $\partial F/\partial X$ & 56\,ms & 0.77\,ms & 73\\
+\quad 120 states at once & $\partial F/\partial X$ & 602\,ms & 9.7\,ms & 62\\
+\midrule
+\multicolumn{2}{@{}l}{flag, spherical corners, 1.5\,s of motion, $10^{-8}$} & 518\,s & 3\,s & 170\\
+\multicolumn{2}{@{}l}{COCO, tunnel wing: equilibria at three angles of attack} & 138\,s & 9.4\,s & 15\\
+\multicolumn{2}{@{}l}{\quad Hopf curves} & 353\,s & 23\,s & 16\\
+\multicolumn{2}{@{}l}{\quad first branch of limit cycles} & 149\,s & 77\,s & 2\\
+\bottomrule
+\end{tabular}
+\end{center}
+(Flag: $n=3$ shape functions per angle.  Before: NumPy, or the generated MATLAB class of Section~\ref{sec:aero}, on the same computer.  The COCO runs were timed one after the other with nothing else running.)  The limit cycles gain least, because there COCO spends most of the time on its own large systems of linear equations.  Producing a folder takes one to two minutes, once per model; changing a parameter needs no new folder.
+
+What is \emph{not} gained: accuracy of the physics.  Strips, missing stall and missing drag are the same as before.
+
+\subsection{Equations arranged for speed}
+The states and the quadrature are those of Sections~\ref{sec:g7b} and~\ref{sec:g10}, so the results agree to round-off.  Three things are arranged differently.
+
+\paragraph{No derivative of the mass matrix.}  Lagrange's equations need $\partial M/\partial q$, the most expensive part of the NumPy code.  With the acceleration of the Gauss points it is not needed: for constant $u$ the point $i$ of a beam has the acceleration
+$a_i=\omega\times(v+\omega\times p_i+2\dot p_i)+\ddot p_i$ in body axes, with $\dot p_i,\ddot p_i$ the derivatives of $p_i(q(t))$ at constant $\dot q$, and
+\begin{equation}
+f-Q=\sum_i w_i\Bigl(J_{t,i}\T\,\rho\,(a_i-g)+J_{r,i}\T\bigl(I\alpha_i+\omega_i\times I\omega_i\bigr)\Bigr)+\frac{\partial U}{\partial q} .
+\label{eq:c-dalembert}
+\end{equation}
+This is Lesson~4 (d'Alembert) applied to the points of the quadrature.  Both forms are identical because the quadrature turns the beam into a finite set of moving points and discs.
+
+\paragraph{Exact $\dot Au$.}  It is a directional derivative of $A(x)u$ along $\dot x$, which JAX computes exactly.  The step size that caused the energy drift of Section~\ref{sec:g10} no longer exists.
+
+\paragraph{Jacobian without differentiating the solver.}  Accelerations and multipliers solve $K s=r$ with
+\begin{equation}
+K=\begin{bmatrix}M&A\T\\A&0\end{bmatrix},\quad s=\begin{bmatrix}\dot u\\\lambda\end{bmatrix},\qquad\Longrightarrow\qquad
+\frac{\partial s}{\partial x}=K^{-1}\,\frac{\partial}{\partial x}\bigl(r-Ks\bigr)\Big|_{s\ \text{fixed}} .
+\label{eq:c-implicit}
+\end{equation}
+The bracket is a sum over bodies and joints, and each of them depends on its own few states only.  $K$ is already factorised.  The same formula holds for the parameters.
+
+\subsection{Redundant coordinates and continuation}
+\label{sec:redundant}
+The flag with fixed corners has 134 states, although its joints leave only 36 velocities free.  For time integration this is harmless.  COCO, however, needs isolated solutions, and every superfluous state adds an eigenvalue zero.  Two decay rates remove them (Baumgarte's idea \cite{Baumgarte}, applied so that the motion on the joints is untouched):
+\begin{equation}
+\dot x=B(x)\,(u+w),\quad \begin{bmatrix}M&A\T\\A&0\end{bmatrix}\begin{bmatrix}w\\\mu\end{bmatrix}=\begin{bmatrix}0\\-\gamma\,g(x)\end{bmatrix},\qquad A\dot u=-\dot Au-\alpha\,Au .
+\label{eq:c-decay}
+\end{equation}
+\begin{itemize}
+\item On the joints, $g=0$ and $Au=0$, the correction $w$ vanishes: equilibria and cycles are exactly those of the original equations.
+\item Away from them $\dot g=Au-\gamma g$ and $(Au)^{\cdot}=-\alpha Au$: a violation dies out.  The superfluous eigenvalues become $-\gamma$ and $-\alpha$, stable and far from the axis.
+\item Quaternions return to length one with the same rate $\gamma$.
+\end{itemize}
+Both rates are zero unless you set them.  In a periodic orbit of period $\tau$ they add the harmless Floquet multipliers $e^{-\gamma\tau}$ and $e^{-\alpha\tau}$.
+
+\emph{Limit.}  This works only if every remaining motion is held by a stiffness.  A straight rod with \emph{ball joints} at both ends may turn about its own axis; nothing brings it back.  The flag with spherical corners therefore has true zero eigenvalues, two per leg.  Its folder is meant for time integration, not for COCO.
+
+\emph{Second limit.}  The compiled equations use a Cholesky factorisation where the NumPy version uses the pseudo-inverse of Udwadia and Kalaba, so the joint equations must be independent.  A loop can lose this in special positions (Lesson~6): with all legs of the flag on one line only 17 of its 18 equations are independent, and the result is \code{NaN}.  Dependent equations in the start state are refused; a motion that only passes near such a position showed no loss in the energy check of Section~\ref{sec:flagcompiled}.
+
+\paragraph{Steady rotation as an equilibrium.}  The parameter \code{spin}, $\Omega$, lets the ground turn about the vertical, and positions are written in the turning axes; $u$ stays absolute:
+\begin{equation}
+\dot x=B(x)\,(u-u_\Omega(x)),\qquad A(x)\,(u-u_\Omega(x))=0 ,
+\end{equation}
+where $u_\Omega$ are the velocities that a body would have if it turned with the ground.  Centrifugal and Coriolis forces need not be written down: they are in \eqref{eq:c-dalembert} already, because $u$ is absolute.
+
+\subsection{From the record to C}
+The record of a function is a list of array operations.  Before it is written as C it is simplified: constants are evaluated, terms with zero dropped, repeated operations merged; slices, transposes and broadcasts become index arithmetic; neighbouring operations of the same shape share a loop, which the compiler can turn into vector instructions; memory is reused.
+Sine and cosine are written out without branches, exact to $3\times10^{-16}$, because the library functions prevent vector loops.  Loops and branches of JAX (\code{scan}, \code{while}, \code{cond}) are not translated; an unknown operation stops the export with its name.
+
+The wing is not programmed a second time.  JAX records the closed-form expressions of Section~\ref{sec:symbolic} that \code{sympy} has generated, together with the lifting line.
+
+\subsection{The folder and how to use it}
+\begin{incode}
+\begin{tabular}{@{}L{3.6cm}L{11.2cm}@{}}
+\code{@NAME/} & class; its properties are the parameters.  \code{get\_dXdt}, \code{get\_dFdX}, \code{get\_dFdP}, further outputs such as \code{get\_energy}\\
+\code{@NAME/private/} & the compiled MEX file\\
+\code{source/} & C code, one file per function\\
+\code{start.mat} & start state \code{X0}, scaling \code{T}, reference values\\
+\code{check.m} & compares the MEX file with values computed in Python in a different way, and measures the speed\\
+\code{build.m} & compiles again, for another computer or operating system (uses MinGW if installed; Visual C++ is very slow for these files)\\
+\end{tabular}
+
+\smallskip
+In MATLAB (parameter values one row per name, one column per state):\\
+\code{addpath FLAG\_FIXED;\ \ s = load('FLAG\_FIXED/start.mat');\ \ p = FLAG\_FIXED();\ \ p.EI = 2*p.EI;}\\
+\code{opt = odeset('RelTol',1e-5,'AbsTol',1e-7,'Jacobian',@(t,x) get\_dFdX(p,x));}\\
+\code{[t,x] = ode15s(@(t,x) get\_dXdt(p,x),[0 1.5],s.X0,opt);\ \ E = get\_energy(p,x');}\\
+(16\,s; the energy changes by $10^{-9}$\,J.  Without damping the thin rods keep twisting at high frequency, which forces small steps.)
+
+\smallskip
+For COCO the three functions are passed on directly:\\
+\code{f\ \ = @(x,q) get\_dXdt(p,x,\{'spin'\},q);}\\
+\code{fx = @(x,q) get\_dFdX(p,x,\{'spin'\},q);\ \ fp = @(x,q) get\_dFdP(p,x,\{'spin'\},q);}\\
+\code{prob = ode\_isol2ep(coco\_prob(),'{}',f,fx,fp,s.X0,\{'spin'\},p.spin);}
+
+\smallskip
+Export of the cases of this report: \code{python flag\_compiled.py -{}-export} (\code{FLAG\_SPHERICAL}, \code{FLAG\_FIXED}, \code{FLAG\_SPIN}) and \code{python tunnel\_ffwt.py -{}-compiled} (\code{TUNNEL\_FFWT\_C}), with the Python environment that contains JAX.  \code{coco\_ffwt(steps,[],'TUNNEL\_FFWT\_C')} runs every step of Section~\ref{sec:tunnel} with it.
+\end{incode}
+
+\paragraph{Your own case.}  Build a \code{MultibodySystem} from rigid bodies, floating beams and joints as in Lesson~10, then
+\begin{incode}
+\code{model = CompiledSystem(system, y0, parameters=dict(EI=0.002), bind=lambda p: \{"leg 0": dict(EIx=p["EI"])\})}\\
+\code{export(model, "matlab/MY\_CASE", "MY\_CASE", y0, free=("EI",))}
+
+\smallskip
+\code{bind} says which data of which body follow from which parameter; everything else is constant.  An \code{AeroelasticSystem} needs no \code{bind}: \code{CompiledWing(ae)}.  Two restrictions: root-clamped \code{BeamBody} objects have to be replaced by a floating beam with a clamp at the root, and the turning ground needs rigid bodies whose origin is pinned at the origin of the ground.
+\end{incode}
+
+\subsection{Verification}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}L{8.6cm} X@{}}
+\toprule
+check (\code{tests/test\_compiled.py}, \code{check.m}) & result, relative unless stated\\
+\midrule
+$F$ of the flag vs NumPy, random states that violate the joints, both kinds of corners; changed parameters vs a new NumPy model & $<10^{-10}$\\
+beam, flared hinge with spring and damper, rigid tip vs NumPy & $<10^{-10}$\\
+Jacobian \eqref{eq:c-implicit} vs plain differentiation of $F$, all extensions active & $<10^{-10}$\\
+motion in turning axes, turned back, vs motion in fixed axes & $10^{-8}$\,m\\
+$\dot g=Au-\gamma g$ and $(Au)^{\cdot}=-\alpha Au$ near the joints & remainder of second order; $10^{-10}$\\
+C code vs JAX: operations one by one; $F$, Jacobian, parameter derivative & $10^{-13}$; $10^{-12}$\\
+MEX files vs independent values: four folders & $F$: $2\cdot10^{-12}$, $\partial F/\partial X$: $2\cdot10^{-12}$, $\partial F/\partial p$: $3\cdot10^{-12}$\\
+rod between ball joints: two zero eigenvalues; dependent joints & found; refused\\
+steady whirl found by COCO, inserted in the NumPy model in fixed axes & accelerations $<10^{-5}$ (SI units)\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{The flag, compiled}
+\label{sec:flagcompiled}
+\begin{center}\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+1.5\,s of motion, $n=3$ & evaluations & time [s] & energy error [J] & gap of the joints\\
+\midrule
+spherical corners, tolerance $10^{-6}$ & 29\,700 & 1.7 & $5\cdot10^{-7}$ & $3\cdot10^{-5}$\\
+\quad $10^{-8}$ & 52\,500 & 2.7 & $2\cdot10^{-9}$ & $2\cdot10^{-7}$\\
+\quad $10^{-10}$ & 102\,600 & 5.6 & $7\cdot10^{-11}$ & $5\cdot10^{-9}$\\
+fixed corners, explicit, $10^{-8}$ & 150\,400 & 10.8 & $5\cdot10^{-12}$ & $1\cdot10^{-9}$\\
+fixed corners, implicit, $10^{-5}$ & 18\,800 & 2.7 & $1\cdot10^{-9}$ & $3\cdot10^{-8}$\\
+\bottomrule
+\end{tabular}
+\end{center}
+(Explicit: DOP853.  Implicit: Radau with the exact Jacobian.)  The energy error falls with the tolerance, as it must (Section~\ref{sec:energy}).  The flag with fixed corners, which the NumPy version followed for 0.2\,s only, is now followed for the whole motion.
+
+\paragraph{How far can the motion be predicted?}  The speed makes a question affordable that was open before.  Largest distance between the corners of two computed motions with spherical corners:
+\begin{center}\small
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+time [s] & 0.5 & 0.7 & 0.8 & 0.9 & 1.2 & 1.5\\
+\midrule
+tolerance $10^{-8}$ against $10^{-10}$ [m] & $1\cdot10^{-11}$ & $1\cdot10^{-7}$ & $5\cdot10^{-6}$ & $4\cdot10^{-3}$ & 0.10 & 0.15\\
+start rate changed by $10^{-9}$\,rad/s [m] & $4\cdot10^{-10}$ & $4\cdot10^{-7}$ & $2\cdot10^{-5}$ & $9\cdot10^{-4}$ & 0.03 & 0.05\\
+\bottomrule
+\end{tabular}
+\end{center}
+After the frame has collapsed, a small difference grows roughly by a factor of 100 every tenth of a second, until it is as large as the motion.  Beyond 0.8\,s the exact path of the flag with spherical corners is unpredictable, for any program and for the real flag alike; only quantities such as the energy can be compared.  Up to 0.6\,s the compiled and the NumPy model agree in all three energies to $3\times10^{-11}$\,J.
+
+\subsection{COCO with the compiled classes}
+\paragraph{Tunnel wing.}  The steps of Section~\ref{sec:tunnel} repeated with \code{TUNNEL\_FFWT\_C}: the ten Hopf points at 2, 5 and $8^\circ$ differ from the stored ones by at most $2\times10^{-8}$\,m/s, the period along the first branch of limit cycles by $8\times10^{-9}$\,s.
+
+\paragraph{Whirling flag} (Figure~\ref{fig:whirl}).  New case: fixed corners, and the pivot is a horizontal hinge in a fork that turns with the rate $\Omega$ about the vertical, like a swing on a merry-go-round.  A little damping (material, hinge, ball joint) lets the flag settle.  \code{coco\_flag.m} follows the steady whirl from 2 to 20\,rad/s:
+\begin{itemize}
+\item Below $\Omega=3.50$\,rad/s the arm hangs less than $10^\circ$ from the vertical and the flag stays in the plane of the arm.
+\item At $3.50$\,rad/s a real eigenvalue passes zero: a branch point, the same type of event as the divergence of the wing in Section~\ref{sec:divergence}.  The position in the plane goes on but is unstable; the flag turns to one side or the other.
+\item The corner is furthest out of the plane, 0.28\,m, at 4\,rad/s.  Then the centrifugal force lifts arm and flag towards the horizontal, and the flag straightens.
+\end{itemize}
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{coco_flag.png}
+\caption{Steady whirl of the flag with fixed corners.  Left: corner B leaves the plane of the arm at the branch point.  Middle: angle of the arm; both branches nearly coincide.  Right: shapes in the axes of the turning fork.}
+\label{fig:whirl}
+\end{figure}
+
+\subsection{When not to use it}
+\begin{itemize}
+\item While a model is still changing: every change of the equations (not of a parameter) needs a new export.
+\item For derivations and for reading the equations: use the symbolic version, Section~\ref{sec:symbolic}.
+\item The number of shape functions, of strips and of legs is fixed at the export.  Parameters that change it need one folder each.
+\end{itemize}

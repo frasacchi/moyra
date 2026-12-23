@@ -1008,7 +1008,7 @@ hardly any aerodynamic damping in this model.
 Hopf curves are computed from equations that contain $J^2$.  In the raw states $\|J\|\approx10^6$ and finite differences left residuals that Newton could not
 reduce.  The export therefore contains exact Jacobians: the expression tape is differentiated in forward mode with respect to the structural states, and the
 dynamics, linear in the aerodynamic states, are differentiated directly.  \code{scaling} gives states $Y$, $X=TY$, based on the wind-off modes, which
-reduce $\|J\|$ by a factor of about 60.
+reduce $\|J\|$ by a factor of about 60.  A compiled version of the class with the same interface, 40 to 70 times faster, is described in Section~\ref{sec:compiled}.
 
 \subsection{Verification}
 \begin{center}\small
@@ -1304,6 +1304,8 @@ against the aerodynamic theory (1--5\,m/s); the upper limit is not reliable.
 \end{itemize}
 
 \input{quick_start}
+
+\input{compiled}
 
 \appendix
 \section{Identities used}

@@ -34,16 +34,18 @@ def rod_frame(a, b):
 
 
 class FlexibleFlag:
-    def __init__(self, n=3, corners="spherical", g=G_V, W=PROP["W"], H=PROP["H"], m=PROP["m"], EI=PROP["EI"], GJ=PROP["GJ"], La=PROP["La"],
+    def __init__(self, n=3, corners="spherical", pivot="spherical", g=G_V, W=PROP["W"], H=PROP["H"], m=PROP["m"], EI=PROP["EI"], GJ=PROP["GJ"], La=PROP["La"],
                  ma=PROP["ma"], n_s=8, n_g=6):
-        """``n``: shape functions per angle and leg.  Twist (n_phi) is needed for fixed corners only: spherical joints transmit no torque."""
+        """``n``: shape functions per angle and leg.  Twist (n_phi) is needed for fixed corners only: spherical joints transmit no torque.
+
+        ``pivot``: "spherical", or "hinge" about the horizontal axis y, normal to the flag at release."""
         self.P, self.corners, self.La, self.ma, self.g = corner_points(La, W, H), corners, La, ma, np.asarray(g)
         I, fixed = m * D**2 / 16, corners == "fixed"
         beam = lambda L: EulerChebyshevBeam(L, m, (I, 2 * I, I), EI, GJ if fixed else 0.0, EI, n_theta=n, n_psi=n, n_phi=n if fixed else 0, n_s=n_s, n_g=n_g)
         self.legs = [FloatingBeamBody(beam(L), g, name=f"leg {k}") for k, L in enumerate((W, H, W, H))]
         c, J = np.array([0.0, La / 2, 0.0]), np.diag([ma * La**2 / 3, ma * D**2 / 8, ma * La**2 / 3])
         self.arm = RigidBody(np.block([[ma * np.eye(3), -ma * skew(c)], [ma * skew(c), J]]), g, name="arm")
-        joints = [Joint("spherical", GroundBody(), self.arm), Joint("spherical", self.arm, self.legs[0], {"r": [0, La, 0]}, {"at": "root"})]
+        joints = [Joint("revolute", GroundBody(), self.arm, axis=[0, 1, 0], name="pivot") if pivot == "hinge" else Joint("spherical", GroundBody(), self.arm), Joint("spherical", self.arm, self.legs[0], {"r": [0, La, 0]}, {"at": "root"})]
         joints += [Joint("clamp" if fixed else "spherical", self.legs[k], self.legs[(k + 1) % 4], {"at": "tip"}, {"at": "root"}) for k in range(4)]
         self.system = MultibodySystem([self.arm, *self.legs], joints)
 
@@ -56,7 +58,7 @@ class FlexibleFlag:
             R0 = rod_frame(a, b)
             xs.append(leg.initial_state(a, R0))
             us.append(np.concatenate([R0.T @ np.cross(omega, a), R0.T @ omega, np.zeros(leg.nq)]))
-        return self.system.pack(xs, [], us)
+        return self.system.pack(xs, [0.0] * self.system.NT, us)
 
     def simulate(self, t, omega=OMEGA0, **options):
         """Explicit integration for spherical corners.  Fixed corners excite the very fast twist oscillations of the thin rods: implicit

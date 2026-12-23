@@ -73,3 +73,16 @@ def test_pseudo_spatial_frame_keeps_translation_only():
     ps = f2.PuesdoSpatialFrame()
     assert ps.A == sym.eye(3)
     assert ps.R == f2.R
+
+
+def test_adjoint_and_velocities():
+    """Ad and its inverse, body velocity = body Jacobian times rates, spatial velocity = Ad times body velocity."""
+    import sympy as sym
+    import moyra as ma
+
+    p = ma.DynamicModelParameters(2)
+    F = ma.frames.HomogenousFrame().R_x(p.q[0]).Translate(0, 1, 2).R_z(p.q[1])
+    zero = lambda e: sym.simplify(e) == sym.zeros(*e.shape)
+    assert zero(F.Adjoint() * F.InvAdjoint() - sym.eye(6))
+    assert zero(F.BodyVelocity() - F.BodyJacobian(p.q) * p.qd)
+    assert zero(F.SpatialVelocity() - F.Adjoint() * F.BodyVelocity())

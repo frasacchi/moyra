@@ -61,6 +61,8 @@
 
 \emph{New to multibody dynamics?  Start with the quick start guide, Section~\ref{sec:guide}: a course from Newton's laws to a flexible multibody system.}
 
+\emph{Want to use moyra?  The guide \code{docs/moyra\_guide/moyra\_guide.pdf} shows every equation of the exact beam, the joints and the lifting line next to the code that computes it, and explains a notebook of two wings with folding wingtips cell by cell.}
+
 This report does three things.
 (i)~It writes down, equation by equation, what MOYRA computes today and what the folding-wingtip (FFWT) wind-tunnel notebook builds with it.
 (ii)~It extracts the formulations of MBDyn and FENIAX from their sources and manuals, and compares them with MOYRA's.
@@ -867,6 +869,13 @@ The fold angle is not a state: $\theta=\operatorname{atan2}(n_2\cdot n_1^B,\,n_1
 apply $\mp J_\omega\T h\,[k(\theta-\theta_0)+d\,\dot\theta]$ to $B$ and $A$.  For a mirrored (left) wing the planform angles, the chordwise
 centre-of-mass offset, two products of inertia and the coupling stiffness $EI_{12}$ change sign (curvature is an axial vector).
 
+\paragraph{Support of a free aircraft.}  The joint \code{"support"} holds a body to the ground and leaves it free in any of the directions plunge $z$, yaw $\psi$, pitch $\theta$ and roll $\varphi$:
+\begin{equation}
+r=z\,e_z,\qquad R=Q_z(\psi)Q_y(\theta)Q_x(\varphi)R_{\rm rest},\qquad \omega=\textstyle\sum_ka_k\dot x_k,\qquad a_1=e_z,\ a_2=Q_ze_y,\ a_3=Q_zQ_ye_x .
+\end{equation}
+The rows of $A$ are the locked directions only, $6$ minus the number of free ones; a locked rotation is the direction perpendicular to all free axes, with its exact rate in $b$.  Loads along a free direction (spring, damper, constant load $Q_k$, e.g.\ the moment of an elevator) act through the dual axes $a^k$, $a^k\cdot a_j=\delta_{kj}$, and
+$\ddot x_k=a^k\cdot(\dot\omega-\sum_j\dot a_j\dot x_j)$ is the row of $S$ in the minimal states.  \code{ffwt\_system(support=("plunge","pitch"))} adds a rigid fuselage that carries two floating wings; \code{locked=("L",)} locks one wingtip.
+
 \subsection{Planform: wing sweep, wingtip sweep and flare}
 \label{sec:sweep}
 The folding-wingtip model (\code{ffwt\_system}) has three absolute planform angles about $+z$, measured in the world axes ($x$ along the
@@ -916,6 +925,10 @@ static fold angle of the FFWT with / without the weight of the inner wing & $18.
 FFWT with $\sigma_w=-20^\circ$, $\sigma_f=14^\circ$, $\Lambda=-29^\circ$ vs the numeric engine set up in wing axes with rotated hinge line and tip mass matrix, 0.4\,s & $q(t)$, $\theta(t)$ within $10^{-6}$; hinge gap below $10^{-8}$\,m\\
 folded wingtip orientation and hinge line vs the notebook's frame chain, both wings, two wing sweeps & $10^{-13}$\\
 generated MATLAB class vs Python, all functions; \code{ode15s} over 1\,s vs Python & $<10^{-10}$ relative; 8 digits\\
+support joint, 11 combinations of free directions: rank of $A$, $b$ vs differentiated $A$; minimal vs all states over 0.6\,s with springs, dampers and loads (\code{tests/test\_support\_joint.py}) & rank exact, $<10^{-7}$ (finite differences); $10^{-8}$\\
+rigid body in pitch and plunge vs the two equations written by hand & $10^{-12}$\\
+two uniform wings without fuselage and tips vs a free-free beam: 22.373, 120.90 (symmetric), 61.673 (roll free) & $2\times10^{-3}$ or better\\
+held fuselage vs wings fixed to the ground; left vs right wing; free aircraft with one tip locked: energy & $10^{-9}$; $10^{-9}$; $10^{-7}$ of the kinetic energy\\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -933,6 +946,14 @@ rotations: at 370\,rad/s, which the thin legs of the flag reach (Section~\ref{se
 independently of the integration tolerance.  The differences are now of fourth order with a step that follows the speed; the error is $2\times10^{-7}$\,m/s$^2$, and the energy error falls with the tolerance.  The generated symbolic systems have an exact $\dot Au$ and were not affected.
 Found by the energy check.
 \item \textbf{\code{lambdify} patch.} Expressions given as strings or dictionaries were evaluated to something else; they now bypass the patch.
+\end{itemize}
+
+Found while writing the guide (\code{docs/moyra\_guide}):
+\begin{itemize}
+\item \textbf{\code{get\_U0} with minimal states} wrote the pose of the wingtip into the beam coordinates.  It returns zeros now.  Results of COCO were not affected; they start from a stored state.
+\item \textbf{\code{NumericModel}} (classical models of Section~\ref{sec:moyra} in Python) failed for every model with velocities: the common-subexpression elimination of the \code{lambdify} patch separated $q(t)$ from $\dot q(t)$.  Functions and derivatives are replaced by plain symbols first.  MATLAB export and the generated systems of this section do not use this path.
+\item \textbf{\code{HomogenousFrame.Adjoint}} was right for unrotated frames only, the one case in which it was used (gravity forces); \code{SpatialVelocity} raised an error.
+\item Newton iterations of \code{equilibrium} stop at the round-off of stiff models instead of asking for a residual below it.
 \end{itemize}
 
 Not implemented: initial curvature and kinks (P\,12, 22).
@@ -1010,6 +1031,24 @@ reduce.  The export therefore contains exact Jacobians: the expression tape is d
 dynamics, linear in the aerodynamic states, are differentiated directly.  \code{scaling} gives states $Y$, $X=TY$, based on the wind-off modes, which
 reduce $\|J\|$ by a factor of about 60.  A compiled version of the class with the same interface, 40 to 70 times faster, is described in Section~\ref{sec:compiled}.
 
+\subsection{Steady flight of a free aircraft}
+\label{sec:freeflight}
+On a support that is free to plunge, nothing depends on the height $z$: $\partial F/\partial X$ has a zero column.  \code{AeroelasticSystem.trim} pins $z$ and solves for one load instead, $F(X;Q_{\rm pitch})=0$: the pitch angle makes the lift equal to the weight, the moment $Q_{\rm pitch}$ balances the nose.  Modes, damping and scaling refer to the weightless aircraft, because a free one has no static shape without air.
+
+\paragraph{Example: two wings with folding wingtips} (\code{Examples/two\_wings\_FFWT.ipynb}; uniform wings of 1\,m, 2.2\,kg).  Onset of flutter:
+\begin{center}\small
+\begin{tabular}{@{}lcc@{}}
+\toprule
+ & tips locked & tips free\\
+\midrule
+fuselage held & none up to 40\,m/s & 32.0\,m/s, 8.9\,Hz\\
+free to plunge and pitch & 18.27\,m/s, 3.2\,Hz & 13.95\,m/s, 4.0\,Hz\\
+\bottomrule
+\end{tabular}
+\end{center}
+In flight the pitching of the whole aircraft couples with wing bending (body-freedom flutter); a model on a wall cannot show it.  COCO gives 18.267 and 13.946\,m/s (\code{Examples/two\_wing\_ffwt}).  There the height has to be left out of the states: its zero eigenvalue made COCO miss the Hopf point at 18.27\,m/s.
+The speed along the flow is prescribed, so the support carries the component of the weight along the path like the rod of a tunnel model.  With the centre of mass above it a slow real eigenvalue is unstable ($+0.38$\,s$^{-1}$ at 12\,m/s), with the fuselage 0.10\,m below the wing it is not ($-0.62$\,s$^{-1}$); without weight it is zero.
+
 \subsection{Verification}
 \begin{center}\small
 \begin{tabularx}{\linewidth}{@{}L{6.4cm} X@{}}
@@ -1028,6 +1067,7 @@ strip mesh: straight edges, hinge line at the flare angle and unmoved by the fol
 quarter-chord points on one line, control points midway between the filaments up to the hinge line & $10^{-12}$\\
 time integration from a small disturbance vs $e^{\lambda t}$ of the unstable mode & $10^{-2}$ of the disturbance\\
 rate of change of the energy vs power of air loads and damping, random states (Section~\ref{sec:energy}) & $10^{-9}$ relative\\
+trimmed free aircraft (\code{tests/test\_support\_joint.py}): lift vs weight; $Q_{\rm roll}$, $Q_{\rm yaw}$; same trim at another height; energy balance & $10^{-8}$; $<10^{-9}$; $10^{-7}$; $10^{-9}$\\
 \bottomrule
 \end{tabularx}
 \end{center}

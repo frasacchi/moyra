@@ -129,3 +129,25 @@ def test_lambdify_patch_keeps_unusual_expression_types(expr, value):
     finally:
         _EvaluatorPrinter.doprint = patched
     assert value is None or got == value
+
+
+def test_numeric_model_with_velocities():
+    """``NumericModel`` of a double pendulum: functions of coordinates *and* velocities (the CSE of the lambdify patch must not separate q(t) from its derivative)."""
+    from moyra.elements import RigidElement
+
+    p = ma.DynamicModelParameters(2)
+    p.L = ma.ModelSymbol(value=0.7, string="L")
+    p.m = ma.ModelSymbol(value=1.3, string="m")
+    p.g = ma.ModelSymbol(value=9.81, string="g")
+    f1 = ma.frames.HomogenousFrame().R_x(p.q[0]).Translate(0, 0, -p.L)
+    f2 = f1.R_x(p.q[1]).Translate(0, 0, -p.L)
+    gv = sym.Matrix([0, 0, -p.g])
+    sm = ma.SymbolicModel.FromElementsAndForces(p.q, [RigidElement.point_mass(p.q, f, p.m, gv) for f in (f1, f2)])
+    nm = ma.NumericModel.from_SymbolicModel(p, sm)
+    a, b, w, v = 0.4, -0.7, 1.1, 0.6
+    acc = nm.deriv([a, b, w, v], p.GetNumericTuple([a, b, w, v], 0), 0)
+    L, m, g = 0.7, 1.3, 9.81
+    c, s = np.cos(b), np.sin(b)
+    M = m * L**2 * np.array([[3 + 2 * c, 1 + c], [1 + c, 1]])
+    h = m * L**2 * s * np.array([-(2 * w * v + v**2), w**2]) + m * g * L * np.array([2 * np.sin(a) + np.sin(a + b), np.sin(a + b)])
+    assert np.allclose(acc, [w, v, *np.linalg.solve(M, -h)])

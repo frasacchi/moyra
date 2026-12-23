@@ -1,0 +1,203 @@
+\section{The geometrically exact beam}
+\label{ch:beam}
+A linear beam knows deflections.  This one knows \emph{directions}: three angles at every cross-section.  Everything else follows from them, for rotations of any size: the position by adding up the directions, the strain from their change along the beam, the velocity from their change in time.  Only two assumptions are made: cross-sections stay plane and
+normal to the axis (no shear), and the axis does not stretch.  The formulation is that of Howcroft et al.\ \cite{Howcroft} as used in the paper.
+
+The way through this chapter is the way through the code:
+\begin{center}\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+step & result & function & section\\
+\midrule
+three angles & $\Eb,\ \eb_y,\ \kappa$ & \code{section.py} & \ref{sec:angles}\\
+derivatives of these & $D,\ H,\ \dot D\dot a,\ \dot H$ & \code{\_section\_templates} & \ref{sec:templates}\\
+shape functions & $a=Bq$ & \code{shape\_set} & \ref{sec:shapes}\\
+one cross-section & all of it at $\xi_j$ & \code{\_station} & \ref{sec:station}\\
+position integral & $\pb_i,\ P_i$ & \code{integration\_row}, \code{\_integral} & \ref{sec:integral}\\
+equations of motion & $M,\ f,\ Q$ & \code{build} & \ref{sec:build}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Three angles, one cross-section}
+\label{sec:angles}
+\begin{center}\includegraphics[width=0.95\linewidth]{fig_angles.pdf}\end{center}
+The section starts with its axes along those of the root and is turned three times: by $\psi$ in the plane, by $\theta$ upwards, by $\phi$ about its own axis (order 3-1-2).
+\begin{literature}{SciTech 2027 paper \cite{SciTech}, Eqs.~(5), (6), (17), p.~3--5}
+\begin{equation}
+\overline{\mathbf E}=\big(\overline{\mathbf e}_x\,|\,\overline{\mathbf e}_y\,|\,\overline{\mathbf e}_z\big), \tag{P\,5}\label{P5}
+\end{equation}
+{\small\begin{equation}
+\overline{\mathbf e}_x=\!\begin{pmatrix}\cos\psi\cos\phi+\sin\theta\sin\psi\sin\phi\\-\sin\psi\cos\phi+\sin\theta\cos\psi\sin\phi\\-\cos\theta\sin\phi\end{pmatrix}\!,\ \
+\overline{\mathbf e}_y=\!\begin{pmatrix}\cos\theta\sin\psi\\\cos\theta\cos\psi\\\sin\theta\end{pmatrix}\!,\ \
+\overline{\mathbf e}_z=\!\begin{pmatrix}\cos\psi\sin\phi-\sin\theta\sin\psi\cos\phi\\-\sin\psi\sin\phi-\sin\theta\cos\psi\cos\phi\\\cos\theta\cos\phi\end{pmatrix}. \tag{P\,6}\label{P6}
+\end{equation}}
+\begin{equation}
+\overline{\mathbf e}_y(s,t)=\big(\cos\theta\sin\psi\ \ \cos\theta\cos\psi\ \ \sin\theta\big)\T\qquad\text{is parallel to the elastic axis.} \tag{P\,17}\label{P17}
+\end{equation}
+\end{literature}
+The strain of the beam is how fast the section turns while one walks along it.
+\begin{literature}{Curvature, SciTech 2027 paper \cite{SciTech}, Eq.~(13)}
+\begin{equation}
+\begin{pmatrix}\kappa_x\\\kappa_y\\\kappa_z\end{pmatrix}=\begin{pmatrix}\psi'\cos\theta\sin\phi+\theta'\cos\phi\\\phi'-\psi'\sin\theta\\-\psi'\cos\theta\cos\phi+\theta'\sin\phi\end{pmatrix}. \tag{P\,13}\label{P13}
+\end{equation}
+\end{literature}
+\emph{Where it comes from.}  $\Eb\T\Eb=1$ along the beam, so $\Eb\T\Eb'$ is skew-symmetric; its three entries are $\kappa$.  The term $-\psi'\sin\theta$ is worth a thought: a beam bent in both directions is twisted even if $\phi=0$.  A linear theory does not know this.
+\listing{sec_angles}
+
+\subsection{Everything that depends on the angles, derived once}
+\label{sec:templates}
+$\kappa$ is linear in the slopes $a'=(\theta',\psi',\phi')$.  The matrix in front, $H$, does double duty.  Replace ``along the beam'' by ``in time'' in the argument above, and the same algebra gives the angular velocity of the section in its own axes:
+\begin{equation}
+\kappa=H(a)\,a',\qquad H=\begin{bmatrix}\cos\phi&\cos\theta\sin\phi&0\\0&-\sin\theta&1\\\sin\phi&-\cos\theta\cos\phi&0\end{bmatrix},\label{eq:H}
+\end{equation}
+\begin{equation}
+\omega^s_{\rm rel}=H(a)\,\dot a .\label{eq:Hrate}
+\end{equation}
+This is Kirchhoff's analogy between a bent rod and a spinning top.  It saves half the work.  The other matrix that is needed is the derivative of the direction of the axis,
+\begin{equation}
+D=\frac{\partial\eb_y}{\partial a}=\begin{bmatrix}-\sin\theta\sin\psi&\cos\theta\cos\psi&0\\-\sin\theta\cos\psi&-\cos\theta\sin\psi&0\\\cos\theta&0&0\end{bmatrix},\qquad \dot{\eb}_y=D\,\dot a,\quad \ddot{\eb}_{y*}=\dot D\,\dot a .\label{eq:D}
+\end{equation}
+\listing{sec_templates}
+
+\subsection{Shape functions}
+\label{sec:shapes}
+\begin{literature}{Expansion of the angles, SciTech 2027 paper \cite{SciTech}, Eqs.~(12), (14)}
+\begin{equation}
+\begin{aligned}\psi(s,t)&=\textstyle\sum_{k=1}^{n_\psi}B_{\psi k}(s)\,q_{\psi k}(t)+\psi_0(s),\qquad \phi(s,t)=\textstyle\sum_{k=1}^{n_\phi}B_{\phi k}(s)\,q_{\phi k}(t)+\phi_0(s),\\
+\theta(s,t)&=\textstyle\sum_{k=1}^{n_\theta}B_{\theta k}(s)\,q_{\theta k}(t)+\theta_0(s),\end{aligned} \tag{P\,12}\label{P12}
+\end{equation}
+\begin{equation}
+B_{jk}(s=L)=(-1)^{k-1}. \tag{P\,14}\label{P14}
+\end{equation}
+\end{literature}
+moyra uses Chebyshev polynomials $T_k$ times an envelope that is zero at the root, with $\xi=s/L$:
+\begin{equation}
+B_k(\xi)=(\xi^3-3\xi^2+3\xi)\;T_{k-1}(1-2\xi),\label{eq:shape}
+\end{equation}
+\begin{equation}
+T_0=1,\quad T_1=x,\quad T_k=2x\,T_{k-1}-T_{k-2}.\label{eq:cheb}
+\end{equation}
+$B_k(0)=0$: the angles are measured from the root section, whose own orientation belongs to the body.  At the tip the envelope is one with zero slope, so \eqref{P14} holds, and no bending moment is needed there.  \textbf{Not implemented:} the initial shapes $\psi_0,\phi_0,\theta_0$ and the kink (P\,22); a moyra beam is straight when unloaded.
+\listing{cheb}
+\listing{shape_set}
+\begin{center}\includegraphics[width=0.97\linewidth]{fig_beam.pdf}\end{center}
+
+\subsection{One cross-section: \code{\_station}}
+\label{sec:station}
+Now the templates are filled in at one place $\xi$.  Products with $B$ turn derivatives with respect to the three angles into derivatives with respect to the coordinates $q$.
+\listing{station}
+
+\subsection{The position: adding up directions}
+\label{sec:integral}
+\begin{literature}{Position of the axis, SciTech 2027 paper \cite{SciTech}, Eqs.~(19), (20)}
+\begin{equation}
+\mathbf p(s)=\mathbf r^*+\int_0^s\mathbf e_y(\tilde s)\,\dd\tilde s, \tag{P\,19}\label{P19}
+\end{equation}
+\begin{equation}
+\mathbf p(s)=\mathbf r^*+\frac s2\sum_{i=1}^{n_G}w_i\,\mathbf e_y(s_i),\qquad s_i=s(\xi_i+1)/2 . \tag{P\,20}\label{P20}
+\end{equation}
+\end{literature}
+The rule \eqref{P20} needs new sections for every $s$.  moyra needs the position at \emph{all} Gauss points and would have to evaluate $N\times N$ sections.  Instead it draws the polynomial through the $N$ values that it has already and integrates that:
+\begin{equation}
+W_{ij}=\int_0^{\xi_i}\ell_j(\xi)\,\dd\xi,\qquad \ell_j:\ \text{Lagrange polynomial of the Gauss points, }\ell_j(\xi_k)=\delta_{jk},\label{eq:W}
+\end{equation}
+\begin{equation}
+\pb_i=L\sum_jW_{ij}\,\eb_y(a_j),\qquad \pb(L)=L\sum_jw_j\,\eb_y(a_j).\label{eq:intW}
+\end{equation}
+For the tip this \emph{is} \eqref{P20}, because $\int_0^1\ell_j=w_j$.  Velocity and acceleration use the same matrix: differentiate under the sum,
+\begin{equation}
+P_i=\frac{\partial\pb_i}{\partial q}=L\sum_jW_{ij}\,D_jB_j,\qquad \dot{\pb}_i=P_i\,\dot q .\label{eq:PJ}
+\end{equation}
+\begin{center}\includegraphics[width=0.86\linewidth]{fig_quadrature.pdf}\end{center}
+\listing{gauss}
+\listing{integral}
+\emph{How exact is it?}  $N=12$ points give the mass matrix to $3\times10^{-9}$ at angles of 0.15\,rad; the notebook uses 8.  Check: double \code{n\_s}; if a result changes, it was too small.
+
+\subsection{Equations of motion}
+\label{sec:build}
+The beam is now a set of $N$ rigid discs, and the oldest principle of dynamics does the rest.
+\begin{literature}{Principle of Jourdain, Woernle \cite{W}, Eq.~(5.76); momentum laws of a rigid body, Eqs.~(4.58), (4.64)}
+\begin{equation}
+\sum_{i=1}^n(m_i\bm a_i-\bm f^e_i)\T\,\delta'\bm v_i=0 ,\tag{W\,5.76}\label{W576}
+\end{equation}
+\begin{equation}
+m\,\dot{\bm v}_S=\bm f,\qquad \bm\Theta_S\,\dot{\bm\omega}+\widetilde{\bm\omega}\,\bm\Theta_S\,\bm\omega=\bm\tau_S .\tag{W\,4.58, 4.64}\label{W464}
+\end{equation}
+\end{literature}
+In words: whatever velocities $\delta'v$ the coordinates allow, inertia and applied forces do no work together.  For a disc $i$ of the beam the allowed velocities are $P_i\,\delta\dot q$ of its centre and $(HB)_i\,\delta\dot q$ of its rotation.  So the inertia force $m_ia_i$ is multiplied by $P_i\T$, the inertia moment by $(HB)_i\T$, and the sum is the equation of motion.
+\textbf{No energy, no derivative of the mass matrix.}  What is needed are the accelerations for $\ddot q=0$.
+
+\paragraph{Motion of the discs.}  The root turns with $\om=\Rb\T\Omega$.  In its axes
+\begin{equation}
+a_{*i}=\om\times(\om\times\pb_i)+2\,\om\times P_i\dot q+L\sum_jW_{ij}\,\dot D_j\dot a_j ,\label{eq:astar}
+\end{equation}
+\begin{equation}
+\omega^s=\Eb\T\om+H\dot a,\qquad \alpha^s_*=\dot H\dot a+(\Eb\T\om)\times\omega^s,\qquad h=\mathbb I\,\alpha^s_*+\omega^s\times\mathbb I\,\omega^s .\label{eq:ws}
+\end{equation}
+The first two terms of \eqref{eq:astar} vanish for a clamped beam.  If the centre of mass lies at $d$ from the beam axis (section axes), three things change and nothing else:
+\begin{equation}
+\pb_i\to\pb_i+\Eb_id_i,\qquad P_i\to P_i-\Eb_i\tilde d_i(HB)_i,\qquad a_{*i}\to a_{*i}+\Eb_i\big[\dot H\dot a\times d+H\dot a\times(H\dot a\times d)\big]_i .\label{eq:off}
+\end{equation}
+
+\paragraph{The result.}  With $m_i=Lw_i\rho_i$, $\mathbb I_i=Lw_i\diag(I_x,I_y,I_z)_i$ and section stiffness $S=\begin{bsmallmatrix}EI_x&0&EI_{12}\\0&GJ&0\\EI_{12}&0&EI_z\end{bsmallmatrix}$:
+\begin{equation}
+M_{qq}=\sum_im_iP_i\T P_i+\sum_i(HB)_i\T\,\mathbb I_i\,(HB)_i ,\label{eq:Mqq}
+\end{equation}
+\begin{equation}
+f_q=\sum_iP_i\T m_ia_{*i}+\sum_i(HB)_i\T h_i+\frac{\partial U}{\partial q},\label{eq:fq}
+\end{equation}
+\begin{equation}
+U=\frac12\int_0^L\kappa\T S\kappa\,\dd s\quad\Rightarrow\quad\frac{\partial U}{\partial q}=L\sum_jw_j\Big(\frac{\partial\kappa}{\partial q}\Big)_j\T S_j\,\kappa_j .\label{eq:Uel}
+\end{equation}
+A beam whose root can move has six more velocities, $v=(\dot{\mathbf r},\Omega,\dot q)$ as in \eqref{P2}, and
+\begin{equation}
+M=\begin{bmatrix}m&-m\widetilde{\Rb\pb}_c&\Rb\,mP_c\\\cdot&\Rb\,J\Rb\T&\Rb H_q\\\cdot&\cdot&M_{qq}\end{bmatrix},\quad
+\begin{aligned}J&=\textstyle\sum_i-m_i\tilde{\pb}_i^2+\Eb_i\mathbb I_i\Eb_i\T,\\H_q&=\textstyle\sum_im_i\tilde{\pb}_iP_i+\Eb_i\mathbb I_i(HB)_i,\end{aligned}\quad
+\begin{aligned}f_r&=\Rb\textstyle\sum_im_ia_{*i},\\f_\omega&=\Rb\textstyle\sum_i\pb_i\times m_ia_{*i}+\Eb_ih_i .\end{aligned}\label{eq:Mrig}
+\end{equation}
+The weight is one more force on every disc, summed in the centre of mass $\pb_c$ with $P_c=\partial\pb_c/\partial q$:
+\begin{equation}
+Q=\big(m\mathbf g,\ \ m\,\Rb\pb_c\times\mathbf g,\ \ mP_c\T\Rb\T\mathbf g\big).\label{eq:Qg}
+\end{equation}
+
+\paragraph{In the code}  the five steps follow each other in \code{SymbolicBeam.build}.
+\listing{b_setup}
+\listing{b_kin}
+\listing{b_rot}
+\listing{b_el}
+\listing{b_weight}
+
+\subsection{Once by hand}
+\label{sec:hand}
+Take the smallest beam there is: bending only, one shape function, one Gauss point at $\xi=\frac12$, $w=1$.  Then
+\begin{equation}
+B_1(\tfrac12)=\tfrac18-\tfrac34+\tfrac32=\tfrac78,\qquad B_1'(\tfrac12)=\tfrac34-3+3=\tfrac34,\qquad W_{11}=\int_0^{1/2}1\,\dd\xi=\tfrac12 .\label{eq:hand1}
+\end{equation}
+The angle is $\theta=\frac78q$, the disc sits at $\pb=\frac L2(0,\cos\theta,\sin\theta)$ and moves with $P=\frac L2\cdot\frac78(0,-\sin\theta,\cos\theta)$, so $|P|^2=\frac{49}{256}L^2$; $\kappa=\frac{3q}{4L}$.  Insert:
+\begin{equation}
+M=\tfrac{49}{256}\rho L^3+\tfrac{49}{64}LI_x,\qquad f=\tfrac9{16}\tfrac{EI}{L}\,q,\qquad Q=-\tfrac7{16}\rho gL^2\cos\tfrac{7q}8 .\label{eq:hand2}
+\end{equation}
+\listing{beam_by_hand}
+Every line of \code{build} that a clamped beam uses has now been followed once.  One point is of course far too coarse for results: this beam bends 5.4 times too much under its weight.  With four functions and eight points the error is $4\times10^{-4}$ (Chapter~\ref{ch:notebook}).
+
+\subsection{Using the class}
+\label{sec:beamclass}
+\listing{beam_init}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l X@{}}
+\toprule
+argument & meaning\\
+\midrule
+\code{n\_theta, n\_psi, n\_phi} & shape functions of bending up, bending in the plane and twist.  Start with 4, 1, 2 for a slender wing; the tunnel wing needed 5, 3, 3.\\
+\code{n\_s} & Gauss points, 8 to 12\\
+\code{params} & suffix of its parameters: \code{L\_w, rho\_w, EIx\_w, GJ\_w, EIz\_w, EI12\_w, Irot\_w}\\
+\code{clamped, R0, r0} & root fixed in this orientation and place, or floating (\code{clamped=False}) and held by a joint\\
+\code{mirror} & left wing: chordwise offsets and $EI_{12}$ change sign\\
+\code{distributed} & properties vary along the span, \code{set\_distribution}\\
+\code{cg} & centre of mass off the beam axis, \code{Xcg\_w}\\
+\code{masses} & \code{\{name: xi\}}, point masses \code{m\_name, X\_name, I\_name}\\
+\bottomrule
+\end{tabularx}
+\end{center}
+Section axes: $x$ along the chord (aft on the right wing), $y$ along the beam, $z$ normal.  \code{EIx}: bending about the chord, i.e.\ up and down.

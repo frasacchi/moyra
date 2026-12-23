@@ -1,0 +1,105 @@
+% Guide to moyra.  Build: python figures.py; python listings.py; pdflatex moyra_guide (three times)
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,textcomp}
+\usepackage[scaled=0.93]{zi4}
+\usepackage{amsmath,amssymb,bm,mathtools}
+\usepackage{booktabs,array,tabularx,longtable}
+\usepackage[a4paper,left=2.0cm,right=2.0cm,top=2.1cm,bottom=2.2cm]{geometry}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\usepackage{xcolor,graphicx,enumitem,needspace,etoolbox}
+\usepackage[most]{tcolorbox}
+\usepackage[hidelinks,hypertexnames=false,pdfauthor={},pdftitle={Guide to moyra}]{hyperref}
+\setlist{itemsep=2pt,topsep=4pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\emergencystretch=3em
+\graphicspath{{gen/}}
+% ------------------------------------------------------------------ mathematics
+\newcommand{\dd}{\mathrm d}
+\newcommand{\T}{^{\mathsf T}}
+\newcommand{\pb}{\bar{\mathbf p}}
+\newcommand{\eb}{\bar{\mathbf e}}
+\newcommand{\Eb}{\bar{E}}
+\newcommand{\Rb}{\bar{R}}
+\newcommand{\om}{\bar\omega}
+\newcommand{\M}{\mathcal M}
+\newcommand{\A}{\mathcal A}
+\newcommand{\Q}{\mathcal Q}
+\newcommand{\R}{\mathcal R}
+\newcommand{\diag}{\operatorname{diag}}
+% ------------------------------------------------------------------ boxes: green = moyra code, red = literature
+\definecolor{excelgreen}{HTML}{217346}
+\definecolor{classicred}{HTML}{C0392B}
+\colorlet{greenback}{excelgreen!13!white}
+\colorlet{redback}{classicred!12!white}
+\newtcolorbox{literature}[1]{enhanced,breakable,frame hidden,sharp corners,colback=redback,borderline west={2.5pt}{0pt}{classicred},left=8pt,right=6pt,top=4pt,bottom=4pt,boxsep=1pt,
+  before skip=8pt plus 2pt,after skip=8pt plus 2pt,before upper={\setlength{\parskip}{4pt}{\sffamily\footnotesize\bfseries\textcolor{classicred}{Literature\quad}\textcolor{classicred!80!black}{#1}}\par}}
+\newtcolorbox{codebox}[1]{enhanced,breakable,frame hidden,sharp corners,colback=greenback,borderline west={2.5pt}{0pt}{excelgreen},left=5pt,right=5pt,top=3pt,bottom=4pt,boxsep=1pt,
+  before skip=8pt plus 2pt,after skip=3pt,before upper={\setlength{\parskip}{0pt}{\sffamily\footnotesize\bfseries\textcolor{excelgreen!80!black}{#1}}\par\vspace{2pt}}}
+\newtcolorbox{outbox}{enhanced,breakable,sharp corners,colback=white,colframe=excelgreen!45!white,boxrule=0.5pt,left=5pt,right=5pt,top=3pt,bottom=3pt,boxsep=1pt,before skip=0pt,after skip=8pt plus 2pt,
+  before upper={\setlength{\parskip}{0pt}{\sffamily\scriptsize\textcolor{excelgreen!70!black}{Output}}\par\vspace{1pt}}}
+\newtcolorbox{incode}{enhanced,breakable,frame hidden,sharp corners,colback=greenback,borderline west={2.5pt}{0pt}{excelgreen},left=7pt,right=5pt,top=3pt,bottom=3pt,boxsep=1pt,before skip=7pt plus 2pt,after skip=7pt plus 2pt,
+  before upper={\setlength{\parskip}{4pt}}}
+\newtcolorbox{tryit}{enhanced,breakable,sharp corners,colback=yellow!7,colframe=gray!50,boxrule=0.5pt,left=6pt,right=6pt,top=4pt,bottom=4pt,boxsep=1pt,before skip=8pt,after skip=8pt,before upper={\setlength{\parskip}{4pt}\textbf{Try it.}\ }}
+% ------------------------------------------------------------------ code lines
+\newcommand{\codefont}{\ttfamily\fontsize{7.4}{9.3}\selectfont}
+\newcommand{\notefont}{\fontsize{8.2}{9.6}\selectfont\raggedright}
+\newcommand{\codeline}[2]{\noindent\makebox[1.75em][r]{\fontsize{5.5}{9.3}\selectfont\color{black!45}#1}\hspace{0.6em}#2\strut\par}
+\newcommand{\coderow}[2]{\noindent\begin{minipage}[t]{0.635\linewidth}\codefont\setlength{\parindent}{0pt}#1\end{minipage}\hfill
+  \begin{minipage}[t]{0.345\linewidth}\notefont\ifstrempty{#2}{}{\textcolor{excelgreen}{$\blacktriangleleft$}\ #2}\par\vspace{1.5pt}\end{minipage}\par}
+\newcommand{\codefull}[1]{{\codefont\setlength{\parindent}{0pt}#1\par}}
+\AtBeginEnvironment{outbox}{\codefont}
+\newcommand{\codebreak}{\textcolor{black!40}{$\hookrightarrow$}}
+\newcommand{\PK}[1]{\textcolor{blue!45!black}{\textbf{#1}}}
+\newcommand{\PS}[1]{\textcolor{orange!55!black}{#1}}
+\newcommand{\PC}[1]{\textcolor{black!52}{#1}}
+\newcommand{\PF}[1]{\textbf{#1}}
+\newcommand{\listing}[1]{\input{gen/#1}}
+\makeatletter\newcommand{\rows}[1]{\@@input gen/#1 }\makeatother
+\newcommand{\code}[1]{{\def\_{\char`\_\penalty0\hskip0pt\relax}\texttt{#1}}}
+\newcommand{\chapterfile}[1]{\par\bigskip\needspace{0.33\textheight}\input{#1}}
+
+\title{\textbf{Guide to moyra}\\[4pt]\large Exact flexible beams, multibody systems and folding wingtips:\\ every equation next to the code that computes it}
+\author{Prepared for F.\ Sacchi}
+\date{\today}
+\begin{document}
+\maketitle
+\begin{center}\includegraphics[width=0.98\linewidth]{fig_layout.pdf}\end{center}
+\textbf{What you can do after reading it:} build an aircraft with flexible wings and folding wingtips from moyra's classes, know which line computes which term, check the result by hand, add air loads, trim it, find its flutter
+speed and hand it to MATLAB and COCO.
+
+\textbf{How to read it.}
+\begin{literature}{colour of the sources}
+Red: an equation as it stands in the literature, with its source and number.  \textup{(P\,13)} is Eq.~(13) of your SciTech 2027 paper \cite{SciTech}, which is the baseline of the beam, the joints and the air loads.
+\end{literature}
+\begin{incode}
+Green: moyra.  On the left the real code with its line numbers, on the right what it does and the equation it implements.  The lines are copied from the repository when the guide is built; boxes named \emph{Output} are printed by the code itself.
+\end{incode}
+On white: what lies in between, i.e.\ the steps from the equation of the paper to the form that is programmed, and the places where both differ.
+
+Short of time?  Read Chapter~\ref{ch:map}, then the notebook in Chapter~\ref{ch:notebook}, and follow the references back.
+{\setlength{\parskip}{1pt}\small\tableofcontents}
+
+\clearpage\input{ch01_map}
+\chapterfile{ch02_core}
+\chapterfile{ch03_beam}
+\chapterfile{ch04_rigid}
+\chapterfile{ch05_joints}
+\chapterfile{ch06_system}
+\chapterfile{ch07_air}
+\clearpage\input{ch08_notebook}
+\chapterfile{ch09_matlab}
+\chapterfile{ch10_reference}
+
+\begin{thebibliography}{9}\small
+\bibitem{SciTech} \emph{Numerical Continuation of a Geometrically Nonlinear Multibody Wing Model with Floating Wingtips}, AIAA SciTech 2027 conference paper, University of Bristol (manuscript \code{scitech2027\_conference\_paper\_JA\_LM.pdf}).  Equation numbers P.
+\bibitem{Howcroft} C.\ Howcroft, R.\,G.\ Cook, S.\,A.\ Neild, M.\,H.\ Lowenberg, J.\,E.\ Cooper, E.\,B.\ Coetzee, On the geometrically exact low-order modelling of a flexible beam: formulation and numerical tests, \emph{Proc.\ R.\ Soc.\ A} 474, 2018.  Origin of the beam in \cite{SciTech}.
+\bibitem{UK} F.\,E.\ Udwadia, R.\,E.\ Kalaba, On the foundations of analytical dynamics, \emph{Int.\ J.\ Non-Linear Mechanics}, 2002.  As used in \cite{SciTech}.
+\bibitem{W} C.\ Woernle, \emph{Multibody Systems}, Springer, 2024.  Equation numbers W.
+\bibitem{MLS} R.\,M.\ Murray, Z.\ Li, S.\,S.\ Sastry, \emph{A Mathematical Introduction to Robotic Manipulation}, CRC Press, 1994.
+\bibitem{PS} W.\,F.\ Phillips, D.\,O.\ Snyder, Modern adaptation of Prandtl's classic lifting-line theory, \emph{J.\ Aircraft} 37, 2000.  As used in \cite{SciTech}.
+\bibitem{Report} \emph{MOYRA equations of motion}, \code{docs/eom\_report/moyra\_eom\_report.pdf}: derivations, verification and all studies.  ``Report'' in this guide.
+\end{thebibliography}
+\end{document}

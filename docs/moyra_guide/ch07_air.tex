@@ -1,0 +1,131 @@
+\section{Air loads, trim and stability}
+\label{ch:air}
+The wing is cut into strips.  Every strip sees its own flow, answers with a delayed lift, and sheds vortices that bend the flow at all other strips.  The model is that of Section~V of the paper.
+
+\subsection{Motion of a strip}
+\begin{literature}{Strip axes and kinematics, SciTech 2027 paper \cite{SciTech}, Eqs.~(44)--(48)}
+\begin{equation}
+\mathbf e^{Ap}_{[G]}(s)=\mathbf e_{[G]}(s)\,\mathbf e^{Ap}_{[I]}(s),\tag{P\,44}\label{P44}
+\end{equation}
+\begin{equation}
+\mathbf e^{Ap}_{x[I]}(s)=\frac{\mathbf P\,\mathbf E^{\rm ref}_{[G]}(s)\T\mathbf u_\infty}{\big\|\mathbf P\,\mathbf E^{\rm ref}_{[G]}(s)\T\mathbf u_\infty\big\|},\qquad \mathbf P=\diag(1,1,0),\tag{P\,45}\label{P45}
+\end{equation}
+\begin{equation}
+\mathbf V_j=V_\infty\mathbf u_\infty-\dot{\mathbf p}^{3c/4}_{j[G]},\qquad \dot{\mathbf p}^{3c/4}_{j[G]}=\dot{\mathbf p}_{j[G]}+c_j\big(\tfrac34-x_{ea,j}\big)\dot{\mathbf e}^{Ap}_{x,j[G]},\tag{P\,46}\label{P46}
+\end{equation}
+\begin{equation}
+\alpha_{0,j}=\arctan(v_{z,j}/v_{x,j}),\qquad v_{x,j}=\mathbf V_j\cdot\mathbf e^{Ap}_{x,j},\quad v_{z,j}=\mathbf V_j\cdot\mathbf e^{Ap}_{z,j},\tag{P\,47}\label{P47}
+\end{equation}
+\begin{equation}
+\dot\theta_j=\bm\omega_{j[G]}\cdot\mathbf e^{Ap}_{y,j[G]}.\tag{P\,48}\label{P48}
+\end{equation}
+\end{literature}
+The chord of a strip points along the flow in the \emph{undeformed} planform and is then fixed to the section.  So a swept wing keeps streamwise strips, and a folded wingtip loses angle of attack by itself: that is the load alleviation of a flared hinge, and it needs no extra term.
+\listing{strip}
+\listing{strip_out}
+The last lines store how the loads of a strip act on the bodies: a normal force $F_j$ and a moment $M_j$ about the beam axis do the work
+\begin{equation}
+F_j\,\mathbf e_{z,j}\cdot\dot{\mathbf p}_j+M_j\,\mathbf e_{y,j}\cdot\omega_j\quad\Rightarrow\quad \Q_{\rm air}=\sum_j\underbrace{J_{v,j}\T\mathbf e_{z,j}}_{\code{QF}}F_j+\underbrace{J_{\omega,j}\T\mathbf e_{y,j}}_{\code{QM}}M_j .\label{eq:QFQM}
+\end{equation}
+
+\subsection{Unsteady lift}
+\begin{literature}{Lag states and loads, SciTech 2027 paper \cite{SciTech}, Eqs.~(49)--(52); $(m_1,m_2)=(0.165,0.335)$, $(n_1,n_2)=(0.0455,0.3)$}
+\begin{equation}
+\dot x_{i,j}=\alpha_j-\beta_M^2\frac{v_{x,j}}{b_j}\,n_i\,x_{i,j},\qquad i=1,2,\tag{P\,49}\label{P49}
+\end{equation}
+\begin{equation}
+\begin{aligned}
+\alpha^{\rm eff}_j&=\Phi_0\,\alpha_j+\beta_M^2\frac{v_{x,j}}{b_j}\sum_{i=1,2}m_in_i\,x_{i,j},\qquad\Phi_0=1-m_1-m_2,\\
+c_{n,j}&=c_{n_\alpha,j}\,\alpha^{\rm eff}_j+\pi\,\frac{b_j\dot\theta_j}{v_{x,j}},\qquad c_{m,j}=-\frac\pi2\,\frac{b_j\dot\theta_j}{v_{x,j}},
+\end{aligned}\tag{P\,50}\label{P50}
+\end{equation}
+\begin{equation}
+\mathbf F_j=q_j\,c_j\,\Delta s_j\,c_{n,j}\,\mathbf e^{Ap}_{z,j[G]},\qquad \mathbf M_j=q_j\,c_j^2\,\Delta s_j\,c_{m,j}\,\mathbf e^{Ap}_{y,j[G]}+\bm r^{\rm off}_j\times\mathbf F_j,\tag{P\,51}\label{P51}
+\end{equation}
+\begin{equation}
+\dot\Gamma_j=\frac{c_{n_\alpha,j}\,v_{x,j}^2}{2}\Big(\alpha^{\rm eff}_j-\frac{\Gamma_j}{c_{n_\alpha,j}\,v_{x,j}\,b_j}\Big)\ \Longrightarrow\ \Gamma^{\rm ss}_j=c_{n_\alpha,j}\,v_{x,j}\,b_j\,\alpha^{\rm eff}_j .\tag{P\,52}\label{P52}
+\end{equation}
+\end{literature}
+Lift does not follow the angle of attack at once.  Half of it appears immediately ($\Phi_0=0.5$), the rest while the wing travels several chords.  The two states $x_1,x_2$ remember the past angles, $\Gamma$ remembers the lift that has made the wake.
+\listing{ll}
+
+\subsection{The wake}
+\begin{literature}{Induced flow, SciTech 2027 paper \cite{SciTech}, Eqs.~(53)--(56); (56) after Phillips and Snyder \cite{PS}}
+\begin{equation}
+\bm\gamma=\mathbf D\,\bm\Gamma,\qquad\gamma_1=0,\quad\gamma_k=\Gamma_{k-1}-\Gamma_k,\quad\gamma_{n_p+1}=\Gamma_{n_p},\tag{P\,53}\label{P53}
+\end{equation}
+\begin{equation}
+\alpha_j=\alpha_{0,j}+\frac{w_j}{v_{x,j}},\qquad \mathbf w=\mathbf A\bm\gamma=\mathbf A\mathbf D\bm\Gamma,\tag{P\,54}\label{P54}
+\end{equation}
+\begin{equation}
+A_{jk}=\mathbf e^{Ap}_{z,j[G]}\cdot\Big[\mathbf h\big(\bar{\mathbf p}^{ac}_{j[G]}-\mathbf p^{ac}_{k[G]}\big)-\mathbf h\big(\bar{\mathbf p}^{ac}_{j[G]}-\mathbf S\,\mathbf p^{ac}_{k[G]}\big)\Big],\qquad\mathbf S=\diag(1,-1,1),\tag{P\,55}\label{P55}
+\end{equation}
+\begin{equation}
+\mathbf h(\mathbf r)=\frac1{4\pi}\,\frac{\mathbf u_\infty\times\mathbf r}{|\mathbf r|\,\big(|\mathbf r|-\mathbf u_\infty\cdot\mathbf r\big)} .\tag{P\,56}\label{P56}
+\end{equation}
+\end{literature}
+The positions are those of the bent and folded wing, so the wake changes when the tips fold.  With two wings both halves are modelled and the mirror term of \eqref{P55} is dropped (\code{image=False}); then the wings may also move differently.
+\listing{influence}
+\emph{Limits,} as in the paper: attached flow, linear lift curve, forces normal to the chord, no drag, no leading-edge suction, no apparent-mass accelerations, wake straight along the flow.
+
+\subsection{The coupled system}
+\begin{equation}
+X=(z,\ \dot z,\ x_1,\ x_2,\ \Gamma),\qquad \dot X=F(X;p).\label{eq:X}
+\end{equation}
+\listing{ae_rhs}
+\paragraph{Exact Jacobian.}  Stability and Newton's method need $\partial F/\partial X$.  $F$ consists of analytic functions, so an imaginary step gives it exactly:
+\begin{equation}
+F(X+\mathrm ih\,e_i)=F(X)+\mathrm ih\,\frac{\partial F}{\partial X_i}-\dots\quad\Rightarrow\quad\frac{\partial F}{\partial X_i}=\frac{\operatorname{Im}F(X+\mathrm ih\,e_i)}h .\label{eq:cs}
+\end{equation}
+\listing{ae_jac}
+\paragraph{Structural damping.}
+\begin{literature}{Modal damping, SciTech 2027 paper \cite{SciTech}, Eqs.~(24), (25)}
+\begin{equation}
+\mathbf C=\bm\Phi_f^{-\mathsf T}\,\diag(2\,\zeta_m\,\omega_m)\,\bm\Phi_f^{-1},\tag{P\,24}\label{P24}
+\end{equation}
+\begin{equation}
+\delta W_C=-\delta\overline{\bm q}_f\T\,\mathbf C\,\dot{\overline{\bm q}}_f .\tag{P\,25}\label{P25}
+\end{equation}
+\end{literature}
+\listing{ae_damp}
+
+\subsection{Steady flight: \code{trim}}
+\label{sec:trim}
+A wing on a wall has an equilibrium.  An aircraft has one only if two conditions hold: the lift carries the weight, and nothing turns the nose.  And even then one thing stays open: the height.  Nothing in the equations depends on it, so $\partial F/\partial X$ has a zero column and Newton's method fails.  \code{trim} exchanges one unknown for another:
+\begin{equation}
+F\big(X;\,p,\,Q_{\rm pitch}\big)=0,\quad z_{\rm plunge}=0\qquad\text{unknowns: all other states and }Q_{\rm pitch}.\label{eq:trim}
+\end{equation}
+The pitch angle adjusts until the lift is right, $Q_{\rm pitch}$, the moment of an elevator, until the pitching moment vanishes.  With roll and yaw free, their angles are pinned too, and $Q_{\rm roll},Q_{\rm yaw}$ are found; for a symmetric aircraft they are zero.
+\listing{ae_trim}
+
+\subsection{Why the fuselage hangs below the wing}
+\label{sec:pendulum}
+The model has no thrust and no drag, so the speed along the flow is prescribed: the support holds the aircraft in $x$ direction at the origin of the fuselage, like the rod of a wind-tunnel model.  If the nose goes up and the aircraft climbs, a free aircraft would lose speed; here the rod holds against the component of the weight.
+Rod below, weight above: an inverted pendulum.  Bent wings lift the centre of mass above the rod and make this worse.  The slow real eigenvalue of the notebook aircraft (tips locked, 12\,m/s) shows it:
+\begin{center}\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+fuselage mass at $z=$ & 0 & $-0.05$\,m & $-0.10$\,m\\
+\midrule
+slow eigenvalue [1/s] & $+0.38$ & $-0.14$ & $-0.62$\\
+the same without weight & 0 & 0 & 0\\
+\bottomrule
+\end{tabular}
+\end{center}
+This is right for a model on a rod and an artefact for free flight.  The notebook therefore places the fuselage 0.10\,m below the wing, as in a high-wing aircraft.  Short-period motion and flutter are not affected: they are over before the speed could change.
+
+\subsection{Tools of \code{AeroelasticSystem}}
+\begin{incode}
+\begin{tabular}{@{}L{5.9cm}L{10.2cm}@{}}
+\code{equilibrium(X0, **over)} & static state of a held aircraft; \code{over}: e.g.\ \code{U\_inf=20}\\
+\code{trim(X0, controls, pin, **over)} & steady flight, returns \code{(X, \{control: value\})}\\
+\code{jacobian(X, **over)} & exact; \code{np.linalg.eigvals} of it gives growth rates and frequencies\\
+\code{stability(name, values, trim=...)} & states and eigenvalues along a parameter\\
+\code{hopf(name, lo, hi, trim=...)} & flutter point by bisection: value, frequency, state\\
+\code{wind\_off\_modes()}, \code{set\_modal\_damping(z)} & modes without air, damping \eqref{P24}\\
+\code{loads(X)}, \code{energy(X)}, \code{power(X)} & strip loads; kinetic and potential energy; power of the air and of the damping\\
+\code{simulate(X0, t)} & time integration (Radau, exact Jacobian)\\
+\code{visual.plot}, \code{visual.animate} & picture and film of the wing with its strips\\
+\end{tabular}
+\end{incode}
+A test for every new model: during any motion $\frac{\dd}{\dd t}(T+U)$ must equal the power of the air plus that of the damping, to all digits (Report, Section ``Energy balance'').

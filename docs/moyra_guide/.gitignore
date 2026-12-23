@@ -1,0 +1,6 @@
+gen/
+*.pdf
+*.aux
+*.log
+*.out
+*.toc

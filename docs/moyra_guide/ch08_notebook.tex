@@ -1,0 +1,88 @@
+\section{The notebook, cell by cell: two wings, two folding wingtips}
+\label{ch:notebook}
+\code{Examples/two\_wings\_FFWT.ipynb} builds a complete aircraft: a rigid fuselage, two flexible wings of 1\,m, a wingtip of 0.3\,m on a flared hinge at either end.  Two switches choose the model:
+\begin{itemize}
+\item \code{HINGE}: every wingtip \emph{free} to fold or \emph{locked}, each side on its own;
+\item \code{FREE}: directions in which the aircraft may move.  \code{("plunge","pitch")} is the default, \code{"roll"} and \code{"yaw"} can be added, \code{()} holds the aircraft like a wall.
+\end{itemize}
+The numbers are round on purpose, so that you can check them.  Open the notebook beside this chapter and run it; it takes about three minutes, most of it for the last comparison.  The outputs below are those stored in the notebook.
+\begin{center}\includegraphics[width=0.98\linewidth]{fig_layout.pdf}\end{center}
+
+\subsection{Switches}
+\listing{n_switch}
+How many shape functions?  Enough that one more changes nothing you care about.  Bending up needs most, because it carries the lift.
+
+\subsection{Bodies and joints}
+\listing{n_bodies}
+Ten objects, and no equation of motion yet.  Note what is \emph{not} there: the wing does not know that a wingtip hangs on it, the hinge does not know that the wing is flexible.  That is why ``free'' and ``locked'' differ by one word.
+
+\subsection{The equations}
+\listing{n_system}
+Count for yourself.  Velocities: fuselage 6, every wing $6+7$, every wingtip 6, together 44.  Joints: the support locks 4 of 6 directions, every clamp 6, every free hinge 5, together 26.  Remaining: $44-26=18$ coordinates.  If this sum fails, a joint is superfluous or missing.  With both tips locked it is $44-28=16$; with roll and yaw free $44-24=20$.
+
+The cell after it writes out one entry for a tiny beam; it is the $Q$ of Section~\ref{sec:hand} with three Gauss points.
+
+\subsection{Numbers}
+\listing{n_values}
+\listing{n_ref}
+The difference is the round-off of accelerations of the order $10^5$.  From here on you may use the short form.
+\listing{n_tapered}
+A measured wing is entered in the same way; \code{Examples/coco\_ffwt/tunnel\_ffwt.py} does it for your tunnel model with panel masses, ballast and tapered spar.
+
+\subsection{Check by hand: one clamped wing}
+\listing{n_hand}
+Two textbook formulas agree to $3\times10^{-4}$ or better.  The last lines show what the exact beam is for.  With $EI/50$ linear theory predicts a deflection longer than the wing; the exact wing hangs down 0.65\,m and its end has moved inwards by 0.28\,m.
+\begin{tryit}
+Set \code{n\_theta=2} in cell 1 and run this cell again.  Which row changes first, and why?
+\end{tryit}
+
+\subsection{Air loads}
+\listing{n_air}
+$108=2\cdot18+3\cdot24$ states: positions, velocities, and three states for each of the 24 strips.
+
+\subsection{Modes of a flying aircraft}
+\listing{n_modes}
+A flying aircraft has no static shape without air: it falls.  Its modes are therefore those of the weightless aircraft.  Without fuselage and tips the two wings are one free beam of 2\,m, whose symmetric mode agrees with the textbook to $10^{-4}$.  The antisymmetric one needs roll; as roll is locked here, each wing vibrates like a clamped one, and the hand value is that of the clamped beam.
+
+\subsection{Release: is the energy constant?}
+\listing{n_release}
+\begin{center}\includegraphics[width=0.88\linewidth]{nb_21.png}\end{center}
+Up to 4\,J pass between bending, motion and height, and the sum changes by about $10^{-11}$\,J.  This one check covers mass matrix, inertia forces, elastic forces, weight and all joints at once.  If you change \code{symbolic.py}, run it first.
+The model has no stop: after a harder release a free tip turns right round.  Real hinges have a stop, or a spring \code{k\_h}.
+
+\subsection{Steady flight}
+\listing{n_trim}
+\begin{center}\raisebox{0.6cm}{\includegraphics[width=0.45\linewidth]{nb_23.png}}\hfill\includegraphics[width=0.47\linewidth]{nb_24.png}\end{center}
+Lift equals weight in all printed digits, and both tips fold by the same angle although nothing in the code says that they must.  On the tips the lift is less than half of that further in: they fold up until their lift just balances their weight about the hinge.  Colours show the effective angle of attack.
+
+\subsection{Stability: four aircraft}
+\listing{n_stab}
+\begin{center}\includegraphics[width=\linewidth]{nb_27.png}\end{center}
+Blue: decaying; orange: growing; dashed: onset of flutter.  Three things to take away:
+\begin{itemize}
+\item \textbf{The support matters more than the hinge.}  With locked tips the held aircraft is stable up to 40\,m/s; the same aircraft in the air flutters at 18.3\,m/s, because pitching of the whole aircraft couples with wing bending (\emph{body-freedom flutter}, 3.2\,Hz).  A model on a wall cannot show it.
+\item \textbf{Free tips lower the flutter speed of this aircraft}, from 18.3 to 14.0\,m/s in flight, and from above 40 to 32.0\,m/s on the wall.
+\item Numbers belong to \emph{this} aircraft.  Try the fuselage mass further ahead, or a hinge spring \code{k\_h}.
+\end{itemize}
+
+\subsection{Export}
+\listing{n_export}
+The next chapter takes over from here.
+
+\subsection{Things to try}
+\label{sec:try}
+All at 12\,m/s.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}L{6.3cm}X@{}}
+\toprule
+change & look at\\
+\midrule
+\code{HINGE = \{"R": "free", "L": "locked"\}} & unequal wings; add \code{"roll"} to \code{FREE}: trim then needs \code{Q\_roll} $=1.54$\,N\,m\\
+\code{FREE = ()} & static fold angle under lift; \code{Aoa} is now the angle of attack\\
+\code{Lambda = np.radians(-10)}, \code{-5}, \code{0} & the fold angle grows from 12 to 25 and 51$^\circ$; without flare the tips have no stable position at all\\
+\code{Lambda = np.radians(+20)} & flare the wrong way: the tips diverge, real eigenvalue $+12.9$\,s$^{-1}$\\
+\code{X\_b=(0, 0, -0.10)} & centre of mass behind the quarter chord: the nose runs away, real eigenvalue $+5.1$\,s$^{-1}$ (tips locked)\\
+\code{Sweep\_w}, \code{Sweep\_f} & need \code{ffwt\_system}, or \code{R\_z} in \code{turn} (Section~\ref{sec:ffwt})\\
+\bottomrule
+\end{tabularx}
+\end{center}

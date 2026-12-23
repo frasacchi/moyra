@@ -1,0 +1,91 @@
+\section{Joints}
+\label{ch:joints}
+A joint does not move anything.  It forbids: some relative velocities of two points, called \emph{anchors}, must be zero.  Forbidden velocities are rows of a matrix.
+
+\subsection{Anchors}
+\begin{literature}{Anchor rates and offset, SciTech 2027 paper \cite{SciTech}, Eqs.~(37), (42)}
+\begin{equation}
+\begin{aligned}
+&\dot{\mathbf p}^i_L,&\quad&\bm\omega^i_L:\ \dot{\mathbf E}^i_L=\tilde{\bm\omega}^i_L\mathbf E^i_L,&\quad&\mathbf E^i_L=\overline{\mathbf R}^i\overline{\mathbf E}^i_L,\\
+&\dot{\mathbf p}^{i+1}_0=\dot{\bm r}^{*\,i+1},&&\bm\omega^{i+1}_0=\bm\Omega^{i+1},&&\mathbf E^{i+1}_0=\overline{\mathbf R}^{i+1},
+\end{aligned} \tag{P\,37}\label{P37}
+\end{equation}
+\begin{equation}
+\dot{\mathbf p}^i_L\to\dot{\mathbf p}^i_L+\tilde{\bm\omega}^i_L\mathbf E^i_L\overline{\bm r}^i_{h,\rm offset},\qquad
+\dot{\mathbf p}^{i+1}_0\to\dot{\mathbf p}^{i+1}_0+\tilde{\bm\Omega}^{i+1}\mathbf E^{i+1}_0\overline{\bm r}^{i+1}_{h,\rm offset}. \tag{P\,42}\label{P42}
+\end{equation}
+\end{literature}
+For a section of a beam with relative position $\pb$ and an offset $d$ these are, with the quantities of Chapter~\ref{ch:beam},
+\begin{equation}
+\omega_L=\Omega+\Rb\Eb HB\,\dot q,\qquad \dot{\mathbf p}_L=\dot{\mathbf r}+\Omega\times\Rb\pb+\Rb P\dot q+\omega_L\times d ,\label{eq:anchv}
+\end{equation}
+\begin{equation}
+\dot\omega_{L*}=\Omega\times\Rb\Eb H\dot a+\Rb\Eb\dot H\dot a,\qquad \ddot{\mathbf p}_{L*}=\Rb\,a_*(\xi)+\dot\omega_{L*}\times d+\omega_L\times(\omega_L\times d).\label{eq:ancha}
+\end{equation}
+Both velocities are linear in $v$: $\dot{\mathbf p}_L=J_vv$, $\omega_L=J_\omega v$.
+\listing{anchor}
+\listing{local_anchor}
+
+\subsection{Clamp and ball joint}
+\begin{literature}{Rigid joint and assembly, SciTech 2027 paper \cite{SciTech}, Eqs.~(38), (39)}
+\begin{equation}
+\mathbf p^{i+1}_0\big|_{t=0}=\mathbf p^i_L\big|_{t=0},\qquad \overline{\mathbf R}^{i+1}\big|_{t=0}=\mathbf E^i_L\big|_{t=0}\,\overline{\mathbf R}^{i,i+1}, \tag{P\,38}\label{P38}
+\end{equation}
+\begin{equation}
+\bm\Phi_{v,rigid}=\begin{bmatrix}\dot{\mathbf p}^{i+1}_0-\dot{\mathbf p}^i_L\\\bm\Omega^{i+1}-\bm\omega^i_L\end{bmatrix}=\mathbf 0 . \tag{P\,39}\label{P39}
+\end{equation}
+\end{literature}
+A ball joint (\code{"spherical"}) uses the first row only.  Mind \eqref{P38}: a joint fixes velocities, so an assembly error at the start stays for ever.  \code{R\_rest} is $\Rb^{i,i+1}$.  With minimal states (Section~\ref{sec:minimal}) the assembly is always right.
+
+\subsection{The flared hinge}
+\begin{center}\includegraphics[width=0.93\linewidth]{fig_hinge.pdf}\end{center}
+\begin{literature}{Revolute joint with flare, SciTech 2027 paper \cite{SciTech}, Eqs.~(40), (41)}
+\begin{equation}
+\mathbf h^i=\mathbf E^i_L\overline{\mathbf R}^{i,i+1}\mathbf R_z(\Lambda)\,\overline{\mathbf e}_x,\qquad
+\mathbf n^i_1=\mathbf E^i_L\overline{\mathbf R}^{i,i+1}\mathbf R_z(\Lambda)\,\overline{\mathbf e}_y,\qquad
+\mathbf n^i_2=\mathbf E^i_L\overline{\mathbf R}^{i,i+1}\,\overline{\mathbf e}_z, \tag{P\,40}\label{P40}
+\end{equation}
+\begin{equation}
+\bm\Phi_{v,rev}=\begin{bmatrix}\dot{\mathbf p}^{i+1}_0-\dot{\mathbf p}^i_L\\(\mathbf n^i_1)\T(\bm\Omega^{i+1}-\bm\omega^i_L)\\(\mathbf n^i_2)\T(\bm\Omega^{i+1}-\bm\omega^i_L)\end{bmatrix}=\mathbf 0 . \tag{P\,41}\label{P41}
+\end{equation}
+\end{literature}
+Five velocities are forbidden, one is left: folding about $\mathbf h$.  Now differentiate once in time.  The part with $\dot v$ is $\A\dot v$, the rest goes to the right:
+\begin{equation}
+b=-\begin{bmatrix}\ddot{\mathbf p}_{B*}-\ddot{\mathbf p}_{A*}\\(\omega_A\times\mathbf n_i)\cdot(\omega_B-\omega_A)+\mathbf n_i\cdot(\dot\omega_{B*}-\dot\omega_{A*})\end{bmatrix}-\alpha\,\Phi_v .\label{eq:brev}
+\end{equation}
+The paper writes this as $-\big(\partial\Phi_v/\partial\bm q\big)\mathcal G\mathbf v-\Phi_v$ (P\,32).  The accelerations of the anchors give the same without a single symbolic derivative of $\Phi_v$; $\alpha$ is a parameter, zero by default.
+\listing{hinge_triad}
+\listing{joint_rows}
+
+\paragraph{Fold angle, spring, damper.}  The orientation of the tip follows from the fold angle $\theta_f$, and the other way round:
+\begin{equation}
+R_B=[\mathbf h\ \mathbf n_1\ \mathbf n_2]\;R_x(\theta_f)\;R_z(\Lambda)\T,\label{eq:foldpose}
+\end{equation}
+\begin{equation}
+\theta_f=\operatorname{atan2}\big(\mathbf n_2\cdot\mathbf n_1^B,\ \mathbf n_1\cdot\mathbf n_1^B\big),\qquad \mathbf n_1^B:\ \mathbf n_1\text{ fixed in the tip.}\label{eq:foldangle}
+\end{equation}
+\listing{joint_angle}
+
+\subsection{The support: an aircraft that may plunge, pitch, roll and yaw}
+\label{sec:support}
+\begin{center}\includegraphics[width=0.93\linewidth]{fig_support.pdf}\end{center}
+New in moyra, not in the paper.  The ground holds the fuselage and leaves it free in the chosen directions:
+\begin{equation}
+\mathbf r=z\,\mathbf e_z,\qquad R=R_z(\text{yaw})\,R_y(\text{pitch})\,R_x(\text{roll})\,R_{\rm rest},\qquad \Omega=\mathbf a_1\dot x_1+\mathbf a_2\dot x_2+\mathbf a_3\dot x_3 .\label{eq:supp}
+\end{equation}
+$\mathbf a_1=\mathbf e_z$ is the yaw axis, $\mathbf a_2$ the $y$ axis after yaw, $\mathbf a_3$ the $x$ axis after yaw and pitch.  They are not perpendicular to each other once the nose is up.  A moment that works on one angle only, and the rate of one angle only, therefore need the dual axes:
+\begin{equation}
+\mathbf a^k\cdot\mathbf a_j=\delta_{kj},\qquad \dot x_k=\mathbf a^k\cdot\Omega,\qquad \text{moment}=\sum_k\tau_k\,\mathbf a^k .\label{eq:dual}
+\end{equation}
+Speed along the flow and sideways motion stay locked.  The price is explained in Section~\ref{sec:pendulum}.
+\listing{support_rows}
+\listing{support_loads}
+
+\subsection{From coordinates to poses: \code{place}}
+With minimal states the joints also work forwards: given the body before and the coordinate of the joint, they return where the next body is.
+\listing{place}
+\begin{incode}
+\code{SymbolicJoint(name, kind, A, B, atA="tip", atB="root", offsetA, offsetB, R\_rest, flare, spring, params="h", free=())}\\
+\code{kind}: \code{"clamp"}, \code{"spherical"}, \code{"revolute"}, \code{"support"}.\quad \code{A=None}: the ground.\quad \code{atA}: \code{"tip"}, \code{"root"} or a span fraction.\\
+\code{flare}: angle of the hinge line in the axes of the unfolded tip; default: a parameter \code{Lambda}.\quad \code{spring=True}: parameters \code{k\_h, d\_h, theta0\_h}; for a support \code{k\_plunge, d\_plunge}, \dots
+\end{incode}

@@ -1,0 +1,85 @@
+\section{The multibody system}
+\label{ch:system}
+\subsection{Free bodies first, joints second}
+\begin{literature}{System of bodies, SciTech 2027 paper \cite{SciTech}, Eqs.~(26), (27), (32)}
+\begin{equation}
+\M(t,\bm q)\,\dot{\mathbf v}=\Q(t,\bm q,\mathbf v),\tag{P\,26}\label{P26}
+\end{equation}
+\begin{equation}
+\dot{\bm q}=\mathcal G(\bm q)\,\mathbf v,\qquad \mathcal G=\operatorname{blkdiag}\big(\mathbf G^1,\dots,\mathbf G^{n_b}\big),\tag{P\,27}\label{P27}
+\end{equation}
+\begin{equation}
+\A_{vv}=\frac{\partial\bm\Phi_v}{\partial\mathbf v},\qquad \bm b_{vv}=-\Big(\frac{\partial\bm\Phi_v}{\partial\bm q}\Big)\mathcal G\mathbf v-\frac{\partial\bm\Phi_v}{\partial t}-\bm\Phi_v .\tag{P\,32}\label{P32}
+\end{equation}
+\end{literature}
+$\M$ is block-diagonal: one block per body, from Chapters~\ref{ch:beam} and~\ref{ch:rigid}.  $\Q$ of the paper is \code{Q - f} in the code.
+\begin{literature}{Udwadia and Kalaba \cite{UK}, as quoted in the SciTech 2027 paper \cite{SciTech}, Eqs.~(34)--(36)}
+\begin{equation}
+\M=\R\T\R,\tag{P\,34}\label{P34}
+\end{equation}
+\begin{equation}
+\mathcal C_v=\A_v\R^{-1},\tag{P\,35}\label{P35}
+\end{equation}
+\begin{equation}
+\dot{\bm q}=\mathcal G\mathbf v,\qquad \dot{\mathbf v}=\mathbf a+\R^{-1}\mathcal C_v^+\big(\bm b_v-\A_v\mathbf a\big),\qquad \mathbf a=(\R\T\R)^{-1}\Q .\tag{P\,36}\label{P36}
+\end{equation}
+\end{literature}
+\emph{Read it as three questions.}  How would every body accelerate if there were no joints?  ($\mathbf a$.)  By how much does that violate the joints?  ($b-\A\mathbf a$.)  What is the smallest correction, measured with the masses, that repairs it?  (The rest.)  Smallest correction is Gauss's principle: nature does not pull harder than it must.
+The force behind the correction is the force in the joints,
+\begin{equation}
+F_c=\R\T\mathcal C^+(b-\A\mathbf a).\label{eq:Fc}
+\end{equation}
+\listing{uk}
+
+\subsection{The same wingtip again}
+Section~\ref{sec:lagrex} described the wingtip by its fold angle.  Now it is a free body with six velocities that a hinge holds back.
+\listing{fold_uk}
+The accelerations agree to 14 digits.  In return for the larger matrices you get the forces in the hinge, and \emph{any} combination of bodies without deriving anything again.
+
+\subsection{Intermediates: the tape}
+\label{sec:tape}
+Written out, one entry of $\M$ fills pages.  moyra therefore writes a program, line by line: every intermediate gets a name, equal expressions get the same name.  \code{let} is the function that you meet in every listing of this guide.
+\listing{tape}
+\listing{tape_demo}
+
+\subsection{Assembly}
+\label{sec:assembly}
+Three passages of \code{SymbolicMultibodySystem.\_\_init\_\_} do the work.  First the bodies:
+\listing{sys_bodies}
+then the joints:
+\listing{sys_joints}
+
+\subsection{Minimal states}
+\label{sec:minimal}
+With all states a wingtip has six positions although it can only fold.  For time integration this is harmless.  For equilibria, stability and COCO it is not: the superfluous states bring eigenvalues zero.  \code{minimal=True} keeps the equations of the paper but expresses them in the independent coordinates
+\begin{equation*}
+z=(\text{free directions of the support, beam coordinates, fold angles}).
+\end{equation*}
+Going from the ground outwards, \code{place} gives every body its pose and twist as functions of $z,\dot z$.  The accelerations $\dot v$ of \emph{all} bodies still come from \eqref{P36}; the independent ones are picked:
+\begin{equation}
+\ddot z=S(z)\,\dot v+s_0(z,\dot z).\label{eq:S}
+\end{equation}
+\listing{sys_S}
+\listing{sys_rhs}
+Closed loops and ball joints have no minimal states in moyra; use all states for them.
+
+\subsection{Static shape and modes}
+\label{sec:analysis}
+\listing{equil}
+\begin{incode}
+\code{analysis.equilibrium(S, U0)}: static shape.\quad \code{analysis.constrained\_jacobian(S, U)}: linearisation in the independent states; its eigenvalues are $\pm\mathrm i\omega$.\\
+\code{S.compile([expr, ...])}: Python function of any expression, e.g.\ \code{S.funcs["get\_pos\_wing\_R"]}, \code{S.T}, \code{S.U}.\\
+\code{S.funcs}: ready outputs.  \code{get\_pos\_<beam>}, \code{get\_<body>\_A} (axes), \code{get\_fold\_<hinge>}, \code{get\_plunge}, \code{get\_pitch}, \code{get\_<body>\_Q} (generalised force of a wrench), \dots
+\end{incode}
+
+\subsection{A second opinion: the numeric classes}
+Every body and joint exists a second time, written independently with numbers instead of symbols (\code{moyra/beam/euler\_beam.py}, \code{moyra/multibody/bodies.py}, \code{joints.py}, \code{system.py}).  Its beam uses Lagrange's equations with $\partial M/\partial q$ and a separate quadrature for every position.  When both agree, a mistake would have to be in both.
+\listing{numeric_symbolic}
+
+\subsection{The ready-made model: \code{ffwt\_system}}
+\label{sec:ffwt}
+\listing{ffwt_loop}
+\begin{incode}
+\code{ffwt\_system(n\_theta, n\_psi, n\_phi, n\_s, sides=("R",), support=None, locked=False, minimal=False, distributed, cg, masses, offset, spring)}\\
+\code{sides=("R","L")}: two wings.\quad \code{support=("plunge","pitch")}: with fuselage, free in these directions; \code{()}: held; \code{None}: wings fixed to the ground.\quad \code{locked=True}, or \code{("L",)} for one side.
+\end{incode}

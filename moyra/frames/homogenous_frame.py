@@ -56,7 +56,7 @@ class HomogenousFrame(BaseReferenceFrame):
         E = sym.zeros(6,6)
         E[:3,:3] = self.A
         E[3:,3:] = self.A
-        E[:3,3:] = Wedge(self.R)*self.A.T
+        E[:3,3:] = Wedge(self.R)*self.A
         return E
 
     def InvAdjoint(self):
@@ -67,7 +67,7 @@ class HomogenousFrame(BaseReferenceFrame):
         return E
 
     def Diff(self):
-        E = sym.eye(4)
+        E = sym.zeros(4)
         E[:3,:3] = self.A.diff(t)
         E[:3,3] = self.R.diff(t)
         return E
@@ -84,7 +84,7 @@ class HomogenousFrame(BaseReferenceFrame):
         return V
 
     def SpatialVelocity(self):
-        return self.Diff()*self.Inverse()
+        return Vee4(self.Diff()*self.Inverse().E)
 
     def PuesdoSpatialFrame(self):
         E = self.E.copy()

@@ -1,0 +1,37 @@
+\section{Rigid bodies and rotations}
+\label{ch:rigid}
+\subsection{States of a body that can move}
+\label{sec:frame}
+\begin{literature}{Velocity states and kinematics, SciTech 2027 paper \cite{SciTech}, Eqs.~(2), (4), (7), (8), (11)}
+\begin{equation}
+\mathbf v^i=\big[\dot{\bm r}^{i\mathsf T},\ \bm\Omega^{i\mathsf T},\ \dot{\overline{\bm q}}{}_f^{i\mathsf T}\big]\T, \tag{P\,2}\label{P2}
+\end{equation}
+\begin{equation}
+\dot{\bm q}^i=\mathbf G^i(\bm q^i)\,\mathbf v^i,\qquad \mathbf G^i=\operatorname{blkdiag}\big(\mathbf I_3,\ \mathbf T_\ell^{-1}(\bm\beta^i),\ \mathbf I_{n_f}\big), \tag{P\,4}\label{P4}
+\end{equation}
+\begin{equation}
+\overline{\mathbf R}(\bm\beta)=\mathbf I_3+\sin\delta\,\tilde{\bm d}+(1-\cos\delta)\,\tilde{\bm d}\tilde{\bm d},\qquad \bm\beta=\delta\,\bm d,\ \delta=|\bm\beta|, \tag{P\,7}\label{P7}
+\end{equation}
+\begin{equation}
+\mathbf R=\overline{\mathbf R}\,\overline{\mathbf E}, \tag{P\,8}\label{P8}
+\end{equation}
+\begin{equation}
+\mathbf T_\ell^{-1}=\mathbf I_3-\tfrac12\tilde{\bm\beta}+\Big(\frac1{\delta^2}-\frac{1+\cos\delta}{2\delta\sin\delta}\Big)\tilde{\bm\beta}\tilde{\bm\beta}. \tag{P\,11}\label{P11}
+\end{equation}
+\end{literature}
+\emph{Why two sets.}  Position and rotation vector $\beta$ say where a body is.  Its angular velocity $\Omega$ is \emph{not} $\dot\beta$: finite rotations do not add.  $T_\ell^{-1}$ translates, $\dot\beta=T_\ell^{-1}\Omega$.  Using $\Omega$ as velocity keeps the mass matrix simple.
+
+\emph{What the code does differently.}  The bracket in \eqref{P11} is $0/0$ at $\delta=0$ and $\infty-\infty$ at $\delta=\pi$.  With half angles it is $\big(1-\frac\delta2\cot\frac\delta2\big)/\delta^2$: the same function, regular at both.  The paper starts from a small rotation instead.
+\listing{rotvec}
+\listing{frame}
+
+\subsection{Equations of a rigid body}
+A rigid body is one disc.  About its origin (the hinge point of a wingtip), with the centre of mass at $c=\Rb\bar c$ and the inertia $J_o=I_c+m(\bar c\T\bar c-\bar c\bar c\T)$, the momentum laws \eqref{W464} read
+\begin{equation}
+\begin{bmatrix}m&-m\tilde c\\m\tilde c&\Rb J_o\Rb\T\end{bmatrix}\begin{bmatrix}\ddot{\mathbf r}\\\dot\Omega\end{bmatrix}
++\begin{bmatrix}m\,\Omega\times(\Omega\times c)\\\Rb(\om\times J_o\om)\end{bmatrix}=\begin{bmatrix}m\mathbf g\\m\,c\times\mathbf g\end{bmatrix}.\label{eq:rb}
+\end{equation}
+\listing{rigid_build}
+\begin{incode}
+\code{SymbolicRigidBody(name, params="f", mirror=(1,1,1))}.  Bodies with the same \code{params} share their parameters: change \code{m\_f} and both wingtips change.  \code{mirror=(-1,1,1)} describes a left wingtip with the numbers of the right one.
+\end{incode}

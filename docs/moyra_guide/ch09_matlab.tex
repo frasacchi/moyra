@@ -1,0 +1,45 @@
+\section{MATLAB and COCO}
+\label{ch:matlab}
+\subsection{What is exported}
+\begin{incode}\raggedright
+\code{S.export\_matlab(folder, "NAME")}\quad writes the class \code{@NAME} of the structure;\quad \code{ae.export\_matlab(folder, "NAME")}\quad adds the air.
+
+\begin{tabular}{@{}L{5.2cm}L{10.8cm}@{}}
+\code{p = NAME()} & all parameters as properties: \code{p.EIx\_w = 20;}\\
+\code{get\_dUdt(p,U)} & structure only: state derivative for \code{ode15s}, and the joint forces\\
+\code{get\_dXdt(p,X,names,values)} & with air: $F(X)$, one state per column\\
+\code{get\_dFdX}, \code{get\_dFdP} & exact Jacobian; derivative with respect to any parameters\\
+\code{get\_U0(p)} & undeformed state at rest (zero for minimal states)\\
+\code{get\_M, get\_f, get\_Q, get\_A, get\_b} & the single matrices; \code{get\_KE}, \code{get\_PE}: energies\\
+\code{get\_fold\_R}, \code{get\_pitch}, \code{get\_pos\_wing\_R}, \dots & the outputs in \code{S.funcs}\\
+\code{get\_strip\_loads}, \code{get\_mesh}, \code{animate} & loads, geometry and films\\
+\end{tabular}
+\end{incode}
+\listing{m_dxdt}
+\begin{incode}
+\code{p = TWO\_WINGS();\ \ s = @(t,X) get\_dXdt(p,X);}\\
+\code{opt = odeset('RelTol',1e-5,'AbsTol',1e-7,'Jacobian',@(t,X) get\_dFdX(p,X));}\\
+\code{[t,X] = ode15s(s,[0 2],X0,opt);\qquad animate(p,t,X','flight.gif')}
+\end{incode}
+
+\subsection{Continuation with COCO}
+\label{sec:coco}
+COCO wants three functions and a first solution.  They are the three functions above, with the names of the parameters that shall vary.  \textbf{Any} scalar parameter can be chosen in MATLAB; nothing has to be exported again.
+
+An aircraft that is free to plunge needs care.  Its height has no influence, so the Jacobian has the eigenvalue zero.  This is not only a nuisance for Newton's method: it also spoils the test functions with which COCO finds Hopf points.  With the height among the states COCO ran past the flutter point of the aircraft with locked tips at 18.3\,m/s without a word.
+The cure is to leave the height out.  An equilibrium of the remaining states is a steady climb or descent, and one more condition, ``climb rate zero'', selects level flight.  In exchange \code{Q\_pitch} becomes an unknown, as in \code{trim}.
+\listing{coco}
+\begin{center}\includegraphics[width=0.98\linewidth]{coco_two_wings.png}\end{center}
+Flutter points: 13.946\,m/s with free and 18.267\,m/s with locked tips; the notebook found 13.95 and 18.27\,m/s with its own bisection.  Solid lines are stable, dotted ones unstable.
+\begin{tryit}
+Add \code{'Lambda'} to \code{names} and continue the first Hopf point in airspeed and flare angle (\code{ode\_HB2HB}, then add the condition \code{'level'} again); \code{Examples/coco\_ffwt/coco\_ffwt.m}, function \code{hopf\_curves}, shows how.
+\end{tryit}
+\textbf{Two crossings in one step cancel.}  COCO tests the sign of a product.  If two pairs of eigenvalues cross between two points, it sees nothing.  The script compares the number of unstable eigenvalues with the points found and warns; then reduce \code{h\_max}.
+
+\subsection{Compiled classes}
+\label{sec:compiled}
+\code{moyra.compiled} translates the same model into C, with exact derivatives, and builds a MEX file (Report, Section ``Compiled models'').  One Jacobian of the tunnel wing takes 0.8 instead of 56\,ms.  The class has the same functions, so scripts need no change.
+\listing{compiled}
+\begin{incode}
+\code{gitDev\textbackslash venvs\textbackslash moyra-jax\textbackslash Scripts\textbackslash python.exe export\_compiled.py}, then in MATLAB \code{check} (compares with Python) and \code{coco\_two\_wings}.
+\end{incode}

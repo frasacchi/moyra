@@ -8,11 +8,15 @@ The wrapper delegates the printing itself to sympy's own ``doprint`` (stored by 
 ``_EvaluatorPrinter._orig_doprint``); it only supplies the ``cses=`` argument that sympy >= 1.12 provides for this.
 If ``cses`` is already given (``lambdify(..., cse=True)``) or CSE fails for an exotic expression type, the original
 behaviour is kept, so the patch can never make a ``lambdify`` call fail that works without it.
+
+Arguments that are functions of time or their derivatives are replaced by plain symbols *before* the CSE.  It would otherwise pull ``q(t)`` out of
+``Derivative(q(t), t)``, which is then no longer recognised as an argument.
 """
 
 import inspect
 
-from sympy import Basic, MatrixBase, NDimArray, Symbol, cse
+from sympy import Basic, Derivative, Dummy, Function, MatrixBase, NDimArray, Symbol, cse
+from sympy.utilities.iterables import flatten, iterable
 
 
 class _SymbolIterator:
@@ -27,6 +31,20 @@ class _SymbolIterator:
     def __next__(self):
         self.num += 1
         return Symbol(f"rep_{self.num}")
+
+
+def _plain_arguments(args, expr):
+    """``(args, expr)`` with plain symbols in place of functions and derivatives among the (nested) arguments."""
+    rep = {a: Dummy(f"arg{i}") for i, a in enumerate(flatten(args)) if isinstance(a, (Function, Derivative))}
+    if not rep:
+        return args, expr
+
+    def swap(e):
+        if isinstance(e, MatrixBase) or not iterable(e):
+            return e.xreplace(rep) if hasattr(e, "xreplace") else e
+        return type(e)(swap(x) for x in e) if isinstance(e, (list, tuple)) else e
+
+    return swap(args), swap(expr)
 
 
 def make_doprint(original):
@@ -44,6 +62,7 @@ def make_doprint(original):
             # strings, dicts, ...: cse() would iterate over them and return something else than the expression
             return original(self, funcname, args, expr)
         try:
+            args, expr = _plain_arguments(args, expr)
             replacements, reduced = cse(expr, symbols=_SymbolIterator())
         except Exception:  # exotic expression types: behave like plain sympy
             return original(self, funcname, args, expr)

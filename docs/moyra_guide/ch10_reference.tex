@@ -1,0 +1,50 @@
+\section{Reference}
+\label{ch:reference}
+\subsection{Which equation is where, and which test guards it}
+\begin{center}\small
+\begin{longtable}{@{}L{1.9cm}L{2.9cm}L{3.3cm}L{1.8cm}L{5.1cm}@{}}
+\toprule
+equation & what & function & file & test\\
+\midrule\endhead
+\rows{equations}
+\end{longtable}
+\end{center}
+\vspace{-1.2em}
+{\small Tests are in \code{tests/test\_beam\_symbolic.py}, \code{test\_aeroelastic.py} and \code{test\_support\_joint.py}.}
+
+\subsection{Mistakes that cost time}
+\begin{center}\small
+\begin{longtable}{@{}L{5.4cm}L{11.2cm}@{}}
+\toprule
+symptom & cause and cure\\
+\midrule\endhead
+Changed a value, nothing happens & \code{numeric\_rhs()} and compiled \code{P} vectors keep the values of the moment they were made.  Call them again after \code{set\_values}.\\[2pt]
+Absurd fold angles, wing in the wrong place & All angles are radians: \code{np.radians(-20)}.\\[2pt]
+Tips fold the wrong way or diverge & Sign of the flare.  With $z$ up the load-alleviating flare is negative; with $z$ down it is positive.\\[2pt]
+The hinge is slightly open for ever & Without minimal states the start state carries the assembly.  Call \code{initial\_state()} (MATLAB \code{get\_U0(p)}) again after changing a length, sweep, flare or offset.\\[2pt]
+\code{equilibrium} fails for an aircraft & A free aircraft has no equilibrium: use \code{trim}.  \code{LinAlgError: Singular matrix} usually means a free direction that nothing holds.\\[2pt]
+\code{wind\_off\_modes} fails for a held wing with free tips & Without air a free tip hangs down.  Pass a start value \code{z0} with the fold angle about $-1.3$, or \code{weightless=True}.\\[2pt]
+Flutter disappears or appears with one more shape function & Not converged.  The 11\,Hz flutter of the tunnel wing needed three chordwise functions.\\[2pt]
+Lift jumps at the hinge & Strip widths must not jump there: \code{graded\_strips(n\_wing, n\_tip, L\_f/L\_w)}.\\[2pt]
+Energy drifts & Repeat with a tolerance 100 times smaller.  If the drift does not fall, the model is wrong, not the integrator.\\[2pt]
+COCO finds no flutter & Zero eigenvalue (Section~\ref{sec:coco}), or two crossings in one step.\\[2pt]
+\code{AttributeError} in \code{set\_values} & The parameter does not exist in this model: a locked hinge has no \code{k\_h}, a beam without \code{cg=True} no \code{Xcg\_w}.\\[2pt]
+\code{TypeError} in products with \code{p.X} & Use \code{sym.Matrix(p.X.tolist())}.\\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\subsection{Classes and functions}
+Generated from the source.  Private functions (names with an underscore) that this guide explains are in the chapters.
+{\small\setlength{\LTpre}{2pt}
+\begin{longtable}{@{}L{6.6cm}L{10.0cm}@{}}
+\toprule
+\rows{api}
+\end{longtable}}
+
+\subsection{How this guide stays true}
+\begin{incode}
+\code{python docs/moyra\_guide/listings.py -{}-check}\quad verifies that every quoted passage and every annotated line still exists; \code{tests/test\_guide.py} runs it with all other tests.  If you change a line that is shown here, the test tells you which note in \code{notes.py} to correct.
+
+Rebuild: \code{python figures.py}, \code{python listings.py}, then \code{pdflatex moyra\_guide} three times in \code{docs/moyra\_guide}.
+\end{incode}

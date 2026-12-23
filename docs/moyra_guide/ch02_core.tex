@@ -1,0 +1,66 @@
+\section{Building blocks: parameters, frames, elements}
+\label{ch:core}
+This chapter derives one folding wingtip on a flared hinge, first by hand, then with moyra.  The same wingtip returns in Chapter~\ref{ch:system} with the other route, and both give the same number.
+
+\subsection{Parameters are symbols with a value}
+\begin{incode}
+\begin{tabular}{@{}L{5.6cm}L{10.4cm}@{}}
+\code{ma.ModelSymbol(string, value, comment)} & scalar.  A \code{sympy} symbol that also stores a number.\\
+\code{ma.ModelVector(string, length, value)} & column of symbols \code{name\_0, name\_1, ...}; in MATLAB \code{p.name(1)}.\\
+\code{ma.ModelMatrix(string, size, value)} & matrix of symbols; in MATLAB \code{p.name(1,2)}.\\
+\code{ma.DynamicModelParameters(n)} & container \code{p} with the coordinates \code{p.q}, \code{p.qd}, \code{p.qdd} and \code{p.x}.  Everything you attach to it becomes a parameter of the exported class.\\
+\end{tabular}
+\end{incode}
+Calculate with the symbols, change the numbers at any time: that is the whole idea.  For matrix products use \code{sym.Matrix(p.X.tolist())}; newer versions of \code{sympy} reject products with a \code{ModelVector} itself.
+
+\subsection{Frames}
+A frame is a rotation $A$ and a position $R$, written as one $4\times4$ matrix \cite{MLS}.  Frames are chained by multiplication, from the ground outwards:
+\begin{equation}
+E=\begin{bmatrix}A&R\\0&1\end{bmatrix},\qquad E_{\rm tip}=E_z(\Lambda)\,E_x(\theta_f)\,E_z(-\Lambda).
+\label{eq:foldframe}
+\end{equation}
+Read it from the left: turn to the hinge line, fold about it, turn back, so that an unfolded wingtip has the axes of the wing.  The velocity of a frame is linear in $\dot q$,
+\begin{equation}
+V^s=\begin{bmatrix}v^s\\\omega^s\end{bmatrix}=J_s\,\dot q,\quad J_{s,i}=\Big(\frac{\partial E}{\partial q_i}E^{-1}\Big)^{\!\vee},\qquad V^b=\mathrm{Ad}_E^{-1}V^s=J_b\,\dot q .
+\label{eq:jacs}
+\end{equation}
+$V^b$ are velocity and angular velocity in the axes of the body, where the inertia is constant.
+\begin{incode}
+\code{HomogenousFrame().R\_x(a)}, \code{.R\_y(a)}, \code{.R\_z(a)}, \code{.Translate(x,y,z)}, \code{.Rotate(A)}, \code{.R\_rodriguez(axis, a)} return new frames;
+\code{.transform\_point(p)} maps a point to fixed axes; \code{.ManipJacobian(q)} is $J_s$, \code{.BodyJacobian(q)} is $J_b$, \code{.BodyVelocity()} is $V^b$.
+\end{incode}
+
+\subsection{From energies to equations}
+\begin{literature}{Lagrange's equations of the second kind, Woernle \cite{W}, Eqs.~(5.217), (5.221)}
+\begin{equation*}
+\frac{\dd}{\dd t}\Big(\frac{\partial T}{\partial\dot q_j}\Big)-\frac{\partial T}{\partial q_j}=k^e_j,\qquad k^k_j=-\frac{\partial U}{\partial q_j}\quad\text{(forces with a potential)}.
+\end{equation*}
+\end{literature}
+With $T=\frac12\dot q\T M(q)\dot q$, potential $U$ and dissipation function $D$ this becomes
+\begin{equation}
+M\ddot q+f=Q,\qquad f=\dot M\dot q-\frac{\partial(T-U)}{\partial q}+\frac{\partial D}{\partial\dot q},
+\label{eq:lagr}
+\end{equation}
+and the kinetic energy of a rigid body with the $6\times6$ mass matrix $M_e=\diag(m,m,m,I_c)$ about its centre of mass is
+\begin{equation}
+T=\tfrac12V^{b\mathsf T}M_eV^b=\tfrac12\dot q\T\underbrace{J_b\T M_eJ_b}_{M}\dot q .
+\label{eq:ke6}
+\end{equation}
+These are the two central functions of route 1:
+\listing{rigid_element}
+\listing{lagrange}
+\begin{incode}
+Elements that provide $T$, $U$ or $D$: \code{RigidElement} (mass, weight), \code{Spring}, \code{Damper}, \code{ModalElement} (linear modes: diagonal $M,K$, weight through \code{S\_g}), \code{Custom} (your own energies).
+\end{incode}
+
+\subsection{Example: the folding wingtip}
+\label{sec:lagrex}
+Tip with mass $m$, centre of mass at the distance $L$ from the hinge point, inertia $I$ about chord and normal, $J$ about the span.  By hand: the tip turns about the hinge line $\mathbf h=(\cos\Lambda,\sin\Lambda,0)$.  The distance of the centre of mass from it is $L\cos\Lambda$, so
+\begin{equation*}
+M=(I+mL^2)\cos^2\!\Lambda+J\sin^2\!\Lambda,\qquad U=mgL\cos\Lambda\sin\theta_f+\tfrac12k\theta_f^2 ,\qquad M\ddot\theta_f+mgL\cos\Lambda\cos\theta_f+k\theta_f=0 .
+\end{equation*}
+\listing{fold_lagrange}
+Exactly the hand calculation.  Remember the last number.
+\begin{tryit}
+Change \code{Lam} to 0 and predict the new acceleration before you run it.  Then add \code{Damper} to the list of elements and watch $f$.
+\end{tryit}

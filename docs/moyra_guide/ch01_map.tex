@@ -1,0 +1,67 @@
+\section{A map of moyra}
+\label{ch:map}
+moyra writes equations of motion with \code{sympy}, so that they stay explicit functions of the states and of named parameters, and turns them into fast functions for Python, MATLAB and C.  There are two routes.
+\begin{center}\includegraphics[width=\linewidth]{fig_map.pdf}\end{center}
+
+\textbf{Route 1, energies.}  You write the position of every body as a chain of frames in the coordinates $q$; moyra forms kinetic and potential energy and Lagrange's equations.  Good for few bodies, rigid parts, and wings given by linear modes.  Your \code{RC\_ROM2-2wings} notebook uses it.
+Chapter~\ref{ch:core}.
+
+\textbf{Route 2, bodies and joints.}  Every body gets its own equations and knows nothing of the others; joints are equations between velocities; the method of Udwadia and Kalaba joins them.  Wings are geometrically exact beams.  This is the formulation of the paper, and the subject of
+Chapters~\ref{ch:beam} to~\ref{ch:matlab}.
+
+A third way, wings from a Nastran model as \emph{intrinsic} modes (\code{moyra.intrinsic}), is described in the report and in \code{Examples/intrinsic\_2wings\_FWT\_symbolic\_set.ipynb}.
+
+\subsection{Which class for which job}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}L{5.4cm}L{5.0cm}X@{}}
+\toprule
+I want \dots & I use & chapter\\
+\midrule
+a pendulum, a mechanism, a modal wing & \code{HomogenousFrame}, \code{RigidElement}, \code{SymbolicModel} & \ref{ch:core}\\
+a flexible wing with large deflections & \code{SymbolicBeam} & \ref{ch:beam}\\
+a fuselage, a rigid wingtip, a store & \code{SymbolicRigidBody} & \ref{ch:rigid}\\
+to connect them: fixed, ball joint, flared hinge & \code{SymbolicJoint} & \ref{ch:joints}\\
+an aircraft free to plunge, pitch, roll, yaw & \code{SymbolicJoint(kind="support")} & \ref{sec:support}\\
+equations, simulation, static shape, modes & \code{SymbolicMultibodySystem}, \code{analysis} & \ref{ch:system}\\
+one or two wings with folding wingtips, at once & \code{ffwt\_system}, \code{ffwt\_aeroelastic} & \ref{sec:ffwt}, \ref{ch:air}\\
+air loads, trim, flutter, energy balance & \code{LiftingLine}, \code{AeroelasticSystem} & \ref{ch:air}\\
+MATLAB, \code{ode15s}, COCO & \code{export\_matlab} & \ref{ch:matlab}\\
+the same, 15 to 70 times faster & \code{moyra.compiled} & \ref{sec:compiled}\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Installing and running}
+\begin{incode}
+\code{git clone} or your checkout \code{Documents\textbackslash gitDev\textbackslash moyra}, then \code{pip install -e .}\quad(needs \code{sympy}, \code{numpy}, \code{scipy}; \code{matplotlib} for pictures).
+
+Without installing: \code{set PYTHONPATH=C:\textbackslash ...\textbackslash moyra}, or \code{sys.path.insert(0, ...)} as in the notebook.
+
+Only \code{moyra.compiled} needs JAX.  It lives in its own environment: \code{gitDev\textbackslash venvs\textbackslash moyra-jax\textbackslash Scripts\textbackslash python.exe}.
+
+Tests: \code{python -m pytest tests}.  They are also a collection of small, correct examples.
+\end{incode}
+
+\subsection{Notation}
+\label{sec:notation}
+Symbols are those of the paper.  A bar means components in the frame of the body, no bar means fixed axes; $\tilde a$ is the matrix of the cross product, $\tilde ab=a\times b$; a prime is $\dd/\dd s$, a dot $\dd/\dd t$; an asterisk marks an acceleration evaluated for $\dot v=0$.
+\begin{center}\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+paper & here & in the code & meaning\\
+\midrule
+$\overline{\mathbf q}_f$ & $q$ & \code{q} & coordinates of a beam: $(q_\theta,q_\psi,q_\phi)$\\
+$\bm\beta$, $\overline{\mathbf R}$, $\bm\Omega$ & $\beta$, $\Rb$, $\Omega$ & \code{phi}, \code{R}, \code{w} & rotation vector, orientation and angular velocity of a body\\
+$\mathbf r^*$ & $\mathbf r$ & \code{r}, \code{vr} & position of a body, and its velocity\\
+$\overline{\mathbf E}$, $\overline{\mathbf e}_y$ & $\Eb$, $\eb_y$ & \code{E}, \code{ey} & section axes, direction of the beam axis\\
+$B_{jk}$ & $B_k$ & \code{B}, \code{dB} & shape functions and their slopes\\
+$w_i$, $\xi_i$ & $w_i$, $\xi_i$ & \code{\_w}, \code{xi} & Gauss weights and points, here on $[0,1]$\\
+$\M$, $\Q$ & $\M$, $\Q$ & \code{M}, \code{Q - f} & mass matrix and right-hand side of all bodies\\
+$\A_v$, $\bm b_v$ & $\A$, $b$ & \code{A}, \code{b} & joints: $\A\dot v=b$\\
+$\R$, $\mathcal C_v$ & $\R$, $\mathcal C$ & \code{R}, \code{C} & Cholesky factor, $\A\R^{-1}$\\
+$\theta_f$, $\Psi$ & $\theta_f$ & \code{theta} & fold angle\\
+$x_{i,j}$, $\Gamma_j$ & $x_1,x_2,\Gamma$ & \code{xa} & aerodynamic states of the strips\\
+\bottomrule
+\end{tabular}
+\end{center}
+Axes in the examples: $x$ with the flow, $y$ towards the right wingtip, $z$ up.  With $z$ up, aft sweep and load-alleviating flare are negative angles, and nose-up pitch is positive.

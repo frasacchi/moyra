@@ -959,8 +959,16 @@ expressions; $A$ and the state equations are array code.
 leading edge parallel to it.
 
 \emph{Strip widths.}  The discretisation error is of first order in jumps of the strip width.  With equal strips on each segment the width jumps at the hinge, and
-the growth rate of the tunnel model at $5^\circ$, 25\,m/s varied between $0.03$ and $0.22$\,s$^{-1}$ depending on the combination of strips.  With widths that vary
-linearly and are continuous across the hinge (\code{graded\_strips}) 16, 32 and 64 strips give $0.235$, $0.268$ and $0.237$\,s$^{-1}$.
+the growth rate of the tunnel model at $5^\circ$, 25\,m/s varied between $0.03$ and $0.22$\,s$^{-1}$ depending on the combination of strips.  \code{graded\_strips} gives widths that
+vary linearly and are continuous across the hinge.
+
+\emph{Strips next to a flared hinge.}  If the quarter chord is ahead of the beam axis, the quarter-chord line meets the flared hinge line at a distance $r$ (4\,mm for the tunnel wing) from
+the end of the beam axis.  The filament between inner wing and wingtip starts there.  The other points of the quarter-chord line are therefore moved along the axis in proportion, so
+that their spacing stays regular up to the hinge line.  Without this the control points next to the hinge are not midway between the filaments, and the error grows when the strips
+become narrower: at $5^\circ$, 25\,m/s the growth rate was $0.16$, $0.14$, $0.10$, $0.04$\,s$^{-1}$ with 16, 32, 44, 64 strips; now it is $0.30$, $0.35$, $0.35$, $0.33$\,s$^{-1}$.
+
+\emph{Swept wake.}  A lifting line with trailing filaments only does not converge strictly on a swept wing: the downwash contains $\frac{\sin\Lambda}{4\pi}\int\Gamma'(\eta)/|y-\eta|\,\dd\eta$, which
+grows with the logarithm of the number of strips.  At $8^\circ$ sweep the lift changes by $0.2\,\%$ per doubling, which is negligible.
 
 Limits, as in the paper: linear lift curve (no stall), no leading-edge suction or drag, no apparent-mass accelerations.  The fold-dependent
 planform factors (P\,60) are not included; one constant factor per strip is available.
@@ -994,6 +1002,7 @@ Goland wing, strip theory: wind-off frequencies & 7.66, 15.23, 38.9\,Hz (publish
 Goland wing: flutter vs an independent assumed-modes model with the same sectional aerodynamics & \textbf{139.7\,m/s, 72.0\,rad/s} vs 139.6, 72.0; published 137.2, 70.7 (with apparent mass the independent model gives 137.3)\\
 generated MATLAB class vs Python: $F$, $\partial F/\partial X$, strip mesh & $10^{-14}$, $10^{-14}$, $10^{-14}$\\
 strip mesh: straight edges, hinge line at the flare angle and unmoved by the fold angle & $10^{-12}$\\
+quarter-chord points on one line, control points midway between the filaments up to the hinge line & $10^{-12}$\\
 time integration from a small disturbance vs $e^{\lambda t}$ of the unstable mode & $10^{-2}$ of the disturbance\\
 \bottomrule
 \end{tabularx}
@@ -1033,44 +1042,47 @@ No parameter was tuned.  Wind-off frequencies:
 wind-off frequency [Hz] & FFWT & OOP1 & OOP2 & IP1 & TOR1 & OOP3\\
 \midrule
 paper, Table 3 & 1.14 & 2.23 & 11.11 & 17.67 & 28.88 & 30.94\\
-model, beam axis at $0.25\,c$ ($k_{ea}=0$) & 1.13 & 2.22 & 11.44 & 17.01 & 27.54 & 32.45\\
-model, leading edge parallel to the spar ($k_{ea}=1$) & 1.14 & 2.21 & 11.40 & 17.06 & 28.60 & 32.28\\
-model, $k_{ea}=0$, mounted horizontally & 1.26 & 1.63 & 8.60 & 10.28 & 23.08 & 29.36\\
+model & 1.14 & 2.21 & 11.40 & 17.06 & 28.60 & 32.28\\
+model, beam axis at $0.25\,c$ everywhere ($k_{ea}=0$) & 1.13 & 2.22 & 11.44 & 17.01 & 27.54 & 32.45\\
 \bottomrule
 \end{tabular}
 \end{center}
 
-\paragraph{Open question: position of the beam axis.}
-Table~2 gives $x_{ea}=0.25\,c$.  In Fig.~7 and in the itemised build the leading edge is parallel to the spar, which puts the axis at $0.37\,c$ at the hinge.  The flutter boundary of the
-paper's model without planform factors (Fig.~12a, digitised) lies between the two readings:
+\paragraph{Position of the beam axis.}
+The leading edge is parallel to the spar, 44\,mm ahead of its centre line (Fig.~7, itemised build; confirmed).  The axis moves from $0.25\,c$ at the root, the value in Table~2, to $0.37\,c$ at
+the hinge and $0.42\,c$ at the tip; the panels are placed with an offset that grows linearly along the beam.  This is $k_{ea}=1$, the default of the example.
+
+\paragraph{Flutter boundary of the 2--3\,Hz mode} against the paper's model without (Fig.~12a) and with (Fig.~12b) planform factors fitted to a vortex lattice, both digitised:
 \begin{center}\small
-\begin{tabular}{@{}lrrrr@{}}
+\begin{tabular}{@{}lrrrrrr@{}}
 \toprule
-unstable range of the 2--3\,Hz mode [m/s] & $4^\circ$ & $5^\circ$ & $6^\circ$ & $8^\circ$\\
+unstable range [m/s] & $2^\circ$ & $3^\circ$ & $4^\circ$ & $5^\circ$ & $6^\circ$ & $8^\circ$\\
 \midrule
-paper, Fig.~12a & 21.8--29.9 & 19.7--31.2 & 18.1--31.9 & 15.6--32.0\\
-$k_{ea}=0$, 16 strips (used below) & 20.4--33.1 & 19.2--33.2 & 18.1--33.0 & 16.2--32.2\\
-$k_{ea}=0$, 64 strips & 20.9--35.0 & 19.7--35.0 & 18.6--34.6 & 16.6--33.4\\
-$k_{ea}=1$, 64 strips & none & 22.5--27.7 & 20.1--29.1 & 17.3--29.7\\
+paper, Fig.~12a & stable & 26.1 & 21.7--29.8 & 19.7--31.1 & 18.0--31.8 & 15.5--31.9\\
+paper, Fig.~12b & from 20.2 & from 19.7 & from 19.0 & from 18.3 & from 17.5 & from 15.9\\
+model, 16 strips & 21.6--36.2 & 20.6--36.4 & 19.6--36.4 & 18.6--36.1 & 17.6--35.5 & 15.8--33.7\\
+model, 44 strips & & & from 19.6 & from 18.7 & from 17.7 & from 15.9\\
 \bottomrule
 \end{tabular}
 \end{center}
-$k_{ea}=0$ is the default: it follows Table~2 and gives the better onset.  Below $3^\circ$ the paper's model is stable, this one has growth rates below $0.13$\,s$^{-1}$.
+``From'': no upper limit found (paper: below 50\,m/s, model: below 41\,m/s).  The onset is within 1.4\,m/s of Fig.~12b and within 0.3\,m/s from $5^\circ$ upwards, without tuning, and does not depend on the number of strips.  The upper limit does
+depend on it: there the growth rate is a difference of nearly equal terms.  The speed-dependent section lift slope of (P\,60) moves the onset at $5^\circ$ from 18.6 to 18.1\,m/s; it is not used here.
 
 \paragraph{Results} ($5+3+3$ shape functions, 16 strips, 72 states, $0.45\,\%$ structural damping, Figure~\ref{fig:coco}).
 \begin{itemize}
-\item \textbf{Two flutter mechanisms}, as in the paper.  At $5^\circ$: 19.18--33.16\,m/s (2.2--3.0\,Hz, wingtip and first bending) and 31.71--36.48\,m/s (11.6--11.0\,Hz, in-plane and
-second bending).  The second one forms a narrow tongue between $3^\circ$ and $5.9^\circ$ that starts at 29.2\,m/s; in the paper it starts at 32\,m/s.
+\item \textbf{Two flutter mechanisms}, as in the paper.  At $5^\circ$: 18.56--36.08\,m/s (2.2--3.2\,Hz, wingtip and first bending) and 30.66--35.42\,m/s (11.6--10.9\,Hz, in-plane and
+second bending).  The second one forms a narrow tongue between $2.7^\circ$ and $5.9^\circ$ that starts at 28.7\,m/s; in the paper it starts at 32\,m/s.
 The Hopf points of COCO agree with the eigenvalues of the Python model.
-\item \textbf{Low-frequency cycle} at $5^\circ$: it connects the two Hopf points, reaches fold angles from $-7^\circ$ to $33^\circ$ and is stable up to at least 28.9\,m/s; beyond, near the second mechanism, it
-loses stability.  Its effective angles of attack stay below $4.3^\circ$.
-\item \textbf{11\,Hz cycles}: subcritical, with a fold at 30.77\,m/s, and unstable (torus).  Time integration from the unstable cycle at 40.9\,m/s settles on a quasi-periodic
-motion with components at \textbf{3.25 and 10.88\,Hz}; the paper reports 3.06 and 10.82\,Hz in the tunnel at 40\,m/s.
-\item \textbf{Bistability}: above 36.48\,m/s the equilibrium is stable again.  At 40.8\,m/s one initial state decays to it, at 40.9\,m/s another one ends in the large motion.
-\item \textbf{Sweep} (wing and wingtip together, $5^\circ$, fixed flare and beam length): the low-frequency flutter disappears beyond $17.7^\circ$ aft sweep; at $20^\circ$ forward sweep it
-starts at 14.4\,m/s.  The 11\,Hz flutter exists between $3.2^\circ$ and $13.0^\circ$ aft sweep only.
+\item \textbf{Low-frequency cycle} at $5^\circ$: supercritical, connects the two Hopf points, reaches fold angles from $-9^\circ$ to $36^\circ$ and is stable up to at least 28.5\,m/s; beyond, near the second mechanism, it
+loses stability.  Its effective angles of attack stay below $4.6^\circ$.  Above 43.95\,m/s a second small cycle of 3.9\,Hz exists.
+\item \textbf{11\,Hz cycles}: subcritical at both ends, between 30.06 and 36.58\,m/s, all unstable (torus).  Time integration from the unstable cycle at 36.5\,m/s settles on a quasi-periodic
+motion with components at \textbf{3.0 and 11.0\,Hz}.
+\item \textbf{Comparison with the tunnel at 40\,m/s}, where quasi-periodic motion with 3.06 and 10.82\,Hz was measured near $5^\circ$: the model gives 3.17 and 11.0\,Hz at $4.5^\circ$, and 3.17 and 11.3\,Hz at $4^\circ$, with fold
+angles from $-26^\circ$ to $54^\circ$.  At $5^\circ$ the disturbance decays at this airspeed.
+\item \textbf{Sweep} (wing and wingtip together, $5^\circ$, fixed flare and beam length): the low-frequency flutter exists up to $29.5^\circ$ aft sweep; at $20^\circ$ forward sweep it
+starts at 14.7\,m/s.  The 11\,Hz flutter exists between $4.2^\circ$ and $16.1^\circ$ aft sweep only.
 \end{itemize}
-Check: from a state with $5\,\%$ changed amplitude, time integration returns to the computed cycle at 24.75\,m/s (fold range within $0.05^\circ$, same period to five digits).
+Check: from a state with $5\,\%$ changed amplitude, time integration returns to the computed cycles at 24.25 and 45.0\,m/s (fold range within $0.06^\circ$, same period to four digits).
 
 \begin{figure}[ht]
 \centering\includegraphics[width=\linewidth]{coco_ffwt.png}
@@ -1090,19 +1102,19 @@ divergence, i.e.\ $\det J=0$.  Three situations occur:
 Step \code{'div'} of \code{coco\_ffwt.m} shows this for the tunnel wing swept forward.  Along the divergence curve the pitchfork is computed as a fold ($F=0$, $Jv=0$, $|v|=1$) with the additional
 condition that the wing stays straight; three free parameters (airspeed, sweep, angle of attack) then give a curve, on which the angle of attack stays zero.
 
-At $20^\circ$ forward sweep (Figure~\ref{fig:div}) the straight wing flutters weakly between 17.2 and 23.8\,m/s, is stable up to 32.54\,m/s and diverges there.  The bent equilibrium is stable up to 36.0\,m/s; beyond,
+At $20^\circ$ forward sweep (Figure~\ref{fig:div}) the straight wing is stable up to 31.56\,m/s and diverges there.  The bent equilibrium is stable up to about 35\,m/s; beyond,
 it flutters in parts of the range.  Divergence speeds of COCO and of an independent bisection in Python agree in all printed digits; the wingtip locked in line with the wing for comparison:
 \begin{center}\small
 \begin{tabular}{@{}lrrrr@{}}
 \toprule
 divergence speed [m/s], forward sweep & $10^\circ$ & $20^\circ$ & $30^\circ$ & $40^\circ$\\
 \midrule
-floating wingtip & 44.46 & 32.54 & 28.28 & 27.01\\
-locked wingtip & 34.88 & 26.18 & 23.29 & 22.74\\
+floating wingtip & 41.92 & 31.56 & 27.75 & 26.71\\
+locked wingtip & 33.04 & 25.43 & 22.81 & 22.34\\
 \bottomrule
 \end{tabular}
 \end{center}
-The floating wingtip raises the divergence speed by 19 to 27\,\%.  At the $8^\circ$ aft sweep of the tunnel model there is no divergence up to 45\,m/s.
+The floating wingtip raises the divergence speed by 19 to 27\,\%.  At the $8^\circ$ aft sweep of the tunnel model there is no divergence up to 60\,m/s.
 
 \begin{figure}[ht]
 \centering\includegraphics[width=\linewidth]{coco_divergence.png}
@@ -1110,13 +1122,61 @@ The floating wingtip raises the divergence speed by 19 to 27\,\%.  At the $8^\ci
 \label{fig:div}
 \end{figure}
 
+\subsection{Lifting line against doublet lattice}
+\label{sec:dlm}
+\code{Examples/coco\_ffwt/dlm\_ffwt.m} replaces the lifting line by the doublet-lattice method of \code{tangle} (its kernel agrees with MSC Nastran to $10^{-8}$).  Beam, joints and masses stay the same.  The
+interface is the pair of strip loads, normal force and moment about the beam axis, as a function of incidence and pitch rate of the strips, $(F,M)=T(ik)\,(\alpha,\dot\alpha b/v)$.
+
+\emph{Geometric nonlinearity.}
+\begin{enumerate}
+\item \emph{Equilibrium.}  $\ddot z(z,0,T(0;z)\,\alpha(z))=0$ is solved for $z$, with the influence matrix rebuilt on the deformed and folded wing in every step.  Dihedral, fold angle and in-plane displacement are in
+the mesh, the incidence of the deformed sections is in the normalwash.
+\item \emph{Small motions about it.}  With $\delta(F,M)=\big[D_z+(T(ik)-T(0))\,\partial_z\alpha\big]\delta z+T(ik)\,\partial_{\dot z}\alpha\,\delta\dot z$, where $D_z$ is the derivative of the steady loads with respect to all
+coordinates.  It contains the rotation of the loads and the change of the influence matrix with the fold angle.  The p-k method gives frequencies and growth rates.
+\end{enumerate}
+The method is linear in the motion about the equilibrium: it gives flutter boundaries but no limit cycles.
+
+\emph{Flared hinge.}  The lattice needs streamwise box edges.  Edges staggered along the hinge line do not converge, because trailing legs pass close to control points behind them.  The mesh is
+therefore cut streamwise where the hinge line crosses the quarter chord, and each box takes its normalwash from, and gives its load to, the body on its side of the true hinge line; boxes cut by the line are divided in proportion.
+
+\emph{Checks.}  The same code with the transfer function of the lifting line reproduces the Hopf points of the state-space model at all six angles of attack.  Four and fourteen boxes along the chord give the same growth
+rates to three digits; one, three and four columns per strip give an onset of 16.4, 16.2 and 16.1\,m/s at $5^\circ$.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+onset of the 2--3\,Hz flutter [m/s] & $2^\circ$ & $3^\circ$ & $4^\circ$ & $5^\circ$ & $6^\circ$ & $8^\circ$\\
+\midrule
+lifting line & 21.6 & 20.6 & 19.6 & 18.6 & 17.6 & 15.8\\
+lifting line, lift of inner wing and wingtip fitted to the lattice & 22.0 & 21.3 & 20.4 & 19.5 & 18.6 & 16.9\\
+doublet lattice & 17.0 & 16.8 & 16.4 & 15.9 & 15.5 & 14.6\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+\item \textbf{Static}: the fold angles agree within $1^\circ$ above 15\,m/s (Figure~\ref{fig:dlm}).
+\item \textbf{2--3\,Hz flutter}: with the lattice it starts 1.2 to 4.5\,m/s earlier, grows three to four times faster and has no upper limit.  Fig.~12b of the paper, also based on a lattice, has no upper limit either.
+\item \textbf{11\,Hz flutter} at $5^\circ$: 31.4--38.2\,m/s instead of 30.7--35.4\,m/s.
+\item \textbf{Reason}: loads near the hinge.  On the undeformed wing the lifting line has $5\,\%$ more lift in total (paper: 6--8\,\%), $17\,\%$ more on the wingtip, $19\,\%$ more hinge moment and $26\,\%$ more damping of the fold
+motion.  Fitting the two lifts corrects the fold angle but not the growth rate.  A second part is geometric: the flared line crosses the three-quarter chord, where the
+incidence acts, 16\,mm inboard of the quarter chord, where the lift acts.  A strip cannot represent this; with a streamwise cut the growth rate at 21\,m/s falls from 0.90 to 0.59\,s$^{-1}$.
+\item \textbf{Not the reason}: unsteadiness.  The lift for harmonic incidence agrees within $5\,\%$ (in-phase part) at all frequencies; the unsteady part of the lifting line on top of the steady lattice gives 1.08 instead of 0.90\,s$^{-1}$.
+\end{itemize}
+The tunnel (Fig.~12, read from the colours) shows large motion from between 17.5 and 20\,m/s at $8^\circ$ and from between 20 and 22.5\,m/s at $5^\circ$.  The lattice is therefore the better solution of the potential-flow problem but not closer to the experiment; the
+paper reports a shortfall of lift in the tunnel that neither model contains.
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{dlm_comparison.png}
+\caption{Lifting line and doublet lattice on the same structure (\code{dlm\_ffwt.m}).}
+\label{fig:dlm}
+\end{figure}
+
 \paragraph{How far the results can be trusted.}
 \begin{itemize}
-\item \emph{Flutter limits.}  The growth rates of the 2--3\,Hz mode are below $0.5$\,s$^{-1}$, so its limits react to small changes: compare the rows of the table above.  The onset at $5^\circ$ to $8^\circ$ is
-within 0.6\,m/s of the paper with 16 strips and within 1.0\,m/s with 64, the upper limit within 2 and 4\,m/s.
-\item \emph{Stall.}  Angles of attack stay small on the 2--3\,Hz cycle at $5^\circ$, but reach $12^\circ$ on the 11\,Hz cycles.  The amplitudes of the large motion (fold angle $-20$ to $46^\circ$) are
-only indicative.
-\item \emph{Planform factors.}  The fold-dependent factors of (P\,60) are not included; in the paper they remove the upper limit of the 2--3\,Hz flutter.
+\item \emph{Flutter limits.}  The growth rates of the 2--3\,Hz mode are below $0.5$\,s$^{-1}$ with the lifting line, less than $4\,\%$ damping ratio.  The onset is robust against the number of strips (0.1--0.2\,m/s) but not
+against the aerodynamic theory (1--5\,m/s); the upper limit is not reliable.
+\item \emph{Stall.}  Angles of attack stay below $5^\circ$ on the 2--3\,Hz cycle at $5^\circ$, but reach $10^\circ$ on the 11\,Hz cycles.  The amplitudes of the large motion are only indicative.
+\item \emph{Planform factors.}  The fold-dependent factors of (P\,60) are not included.
 \end{itemize}
 
 \appendix

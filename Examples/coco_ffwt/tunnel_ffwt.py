@@ -13,9 +13,9 @@ Sources of the data:
   inertia of every panel and of the wingtip, without the ballast rods of that build, which differ from the paper's.  With the ballast of
   the paper they add up to 1.77 kg instead of 1.728 kg; the panels are scaled to the total of the paper.
 
-Open question: Table 2 gives the beam axis at 0.25 c, but in Fig. 7 and in the itemised build the leading edge is parallel to the spar, which
-puts the axis at 0.37 c at the hinge.  The flutter boundary of the paper's model lies between the two; 0.25 c gives the better onset and is the
-default (``k_ea=0``), ``k_ea=1`` gives the drawn geometry.
+Beam axis in the chord: the leading edge is parallel to the spar, 44 mm ahead of its centre line (Fig. 7, itemised build; confirmed).
+The axis therefore moves from 0.25 c at the root (the value in Table 2) to 0.37 c at the hinge and 0.42 c at the tip,
+and the quarter chord moves ahead of it.  This is ``k_ea=1``, the default; ``k_ea=0`` puts the axis at 0.25 c everywhere, for comparison.
 
 The model hangs vertically: gravity acts along the span, towards the wingtip.
 
@@ -76,11 +76,11 @@ def tip_masses(k_ea):
     return m_tot, (X[0], X[1], 0.0), (J[0, 0], J[1, 1], J[0, 0] + J[1, 1], J[0, 1], 0.0, 0.0)
 
 
-def tunnel_model(n_theta=5, n_psi=3, n_phi=3, n_wing=10, n_tip=6, locked=False, zeta=0.0045, k_ea=0.0):
+def tunnel_model(n_theta=5, n_psi=3, n_phi=3, n_wing=10, n_tip=6, locked=False, zeta=0.0045, k_ea=1.0):
     """:class:`~moyra.multibody.aero.AeroelasticSystem` of the tunnel model; ``zeta``: modal structural damping ratio (Table 3: 0.45 %).
 
-    ``k_ea``: 0 for the beam axis at 0.25 c along the whole span (Table 2), 1 for the leading edge
-    parallel to the spar (Fig. 7 and the itemised build).  The masses keep their distance from the leading edge.
+    ``k_ea``: 1 for the leading edge parallel to the spar, as built (beam axis from 0.25 c at the root to 0.37 c at the hinge), 0 for the axis at
+    0.25 c along the whole span.  The masses keep their distance from the leading edge.
     ``n_wing, n_tip``: strips, graded towards the hinge and the tip.
 
     The 11 Hz instability needs three chordwise functions: with ``n_psi=2`` it does not disappear again at higher airspeeds.

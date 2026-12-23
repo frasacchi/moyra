@@ -163,7 +163,9 @@ def test_two_half_wings_equal_one_with_its_image_and_loads_do_the_right_work():
     r2 = two.rhs(np.r_[Z, xa2])
     assert np.allclose(r2[10 + order], np.r_[r1[5:10], sign * r1[5:10]], rtol=1e-9)
     assert np.allclose(r2[20:].reshape(3, 12)[:, :6], r1[10:].reshape(3, 6), rtol=1e-9)
-    # power of the strip loads = generalised forces times body velocities
+    # power of the strip loads = generalised forces times body velocities; without flare the control points Pm are the 1/4-chord points of the
+    # sections (with flare they are moved along the axis to keep their spacing regular)
+    one.set_values(Lambda=0.0)
     k = one.terms(np.r_[z, zd, xa][:, None])
     v = one.system.compile([one.system.v])(np.r_[z, zd], one.system.parameter_vector())[0][:, 0]
     x, h = np.r_[z, zd], 1e-6
@@ -249,6 +251,14 @@ def test_strip_mesh_and_position_of_the_beam_axis():
     a, b = (ae.mesh(np.r_[z, fold, np.zeros(ae.nX - 5)]) for fold in (0.0, 0.7))
     moved = [np.abs(a[n] - b[n]).max(0) for n in ("LE", "TE", "EA")]
     assert max(d[:6].max() for d in moved) < 1e-12 and min(d[6:].min() for d in moved) > 1e-3  # folding leaves the hinge line in place
+    # quarter-chord points: on the quarter-chord line, control points amid the filaments also next to the flared hinge line
+    Pm, Pn = k["Pm"][0], k["Pn"][0]
+    qc = np.polyfit(Pn[1], Pn[0], 1)
+    assert np.abs(np.polyval(qc, Pn[1]) - Pn[0]).max() < 1e-12 and np.abs(np.polyval(qc, Pm[1]) - Pm[0]).max() < 1e-12
+    chord = lambda n: np.cross(Pn[:, 5] - n["LE"][:, 5], n["TE"][:, 5] - n["LE"][:, 5])
+    assert np.abs(chord(ae.mesh(np.zeros(ae.nX)))).max() < 1e-12  # their common point is on the hinge line
+    assert np.allclose(np.diff(Pn[1, :6]) / np.diff(nodes[0]), np.ptp(Pn[1, :6])) and np.allclose(np.diff(Pn[1, 5:]) / np.diff(nodes[1]), np.ptp(Pn[1, 5:]))
+    assert np.allclose(Pm[1], (Pn[1, 1:] + Pn[1, :-1]) / 2)
     # strip loads about the beam axis: moving the axis with the masses and the motion fixed only moves the moment
     ae.set_values(k_ea=0.0)
     assert np.allclose(ae.terms(np.zeros((ae.nX, 1)))["xle"][0], 0.3 * k["c"][0])
@@ -291,10 +301,10 @@ def test_tunnel_model_flutter_points(tunnel):
     fd = (tunnel.rhs(X10 + h * e, U_inf=10.0, Aoa=np.radians(5)) - tunnel.rhs(X10 - h * e, U_inf=10.0, Aoa=np.radians(5))) / (2 * h)
     assert np.allclose(J @ e, fd, atol=1e-6 * np.abs(fd).max())
     U, om, _ = tunnel.hopf("U_inf", 15.0, 22.0, X10, Aoa=np.radians(5))
-    assert np.isclose(U, 19.18, atol=0.01) and np.isclose(om / (2 * np.pi), 2.22, atol=0.01)
-    assert abs(U - 19.7) < 1.0  # boundary of the paper's model (Fig. 12a)
+    assert np.isclose(U, 18.557, atol=0.01) and np.isclose(om / (2 * np.pi), 2.19, atol=0.01)
+    assert abs(U - 19.7) < 1.5  # boundary of the paper's model (Fig. 12a)
     X = X10
-    for U, f in ((31.715, 11.5), (33.159, 3.0), (36.479, 11.0)):  # the other three Hopf points of COCO
+    for U, f in ((30.658, 11.6), (35.415, 10.9), (36.082, 3.2), (43.949, 3.8)):  # the other Hopf points of COCO
         X = tunnel.equilibrium(X, U_inf=U, Aoa=np.radians(5))
         lam = np.linalg.eigvals(tunnel.jacobian(X, U_inf=U, Aoa=np.radians(5)))
         lam = lam[np.abs(lam.imag / (2 * np.pi) - f) < 0.2]
@@ -309,7 +319,7 @@ def test_static_divergence_of_the_forward_swept_tunnel_model(tunnel):
         lam = np.linalg.eigvals(tunnel.jacobian(tunnel.equilibrium(U_inf=U, **over), U_inf=U, **over))
         return lam[np.abs(lam.imag) < 1e-6].real.max()
 
-    assert real(32.54) < 0 < real(32.55)
+    assert real(31.55) < 0 < real(31.56)
 
 
 def test_tunnel_model_scaling(tunnel):

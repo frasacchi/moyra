@@ -89,7 +89,7 @@ class LiftingLine:
         D = np.zeros((nn, N))
         for side, segments in surfaces:
             out_dir = sp.Matrix([0, side, 0])
-            j_start, shift_in = j0, sp.S.Zero
+            j_start, shift_in, q_in = j0, sp.S.Zero, None
             c_ref = segments[0].chord_in
             for i_seg, seg in enumerate(segments):
                 flat = sp.diag(1, 1, 0) * let(seg.planform.T * u)
@@ -97,25 +97,39 @@ class LiftingLine:
                 axis_y = let((seg.planform[:, 1].T * out_dir)[0])  # spanwise extent per unit length of the body axis
                 xle = lambda s: let(xea * (seg.chord(s) + k_ea * (c_ref - seg.chord(s))))  # leading edge to beam axis
                 point = lambda x, s, a: let(a["p"] + (x * seg.chord(s) - xle(s)) * (a["E"] * ex_loc))  # at the chord fraction x
-                node = lambda s, a: point(sp.Rational(1, 4), s, a)
+                front = lambda s: seg.chord(s) / 4 - xle(s)  # beam axis to quarter chord, negative ahead of the axis
+                r_axis = {0: sp.S.Zero, 1: sp.S.Zero}  # from the ends of the axis to where the quarter-chord line meets the hinge lines
+
+                def node(s, a):
+                    # Quarter-chord point of a strip or strip boundary.  The quarter-chord line of the segment ends on the hinge lines, not
+                    # abreast of the ends of the beam axis: the points move along the axis in proportion, so that their spacing stays regular.
+                    r = let((1 - sp.Float(s)) * r_axis[0] + sp.Float(s) * r_axis[1])
+                    return let(a["p"] + r * a["E"][:, 1] + (front(s) + (front(1.0) - front(0.0)) / seg.length * r) * (a["E"] * ex_loc))
+
+                def on_hinge_line(x, h0):  # distance from the hinge point at which the line x(s) meets the hinge line
+                    slope = (x(1.0) - x(0.0)) / seg.length
+                    r_q = (h0.T * out_dir)[0] / (seg.planform[:, 1].T * out_dir)[0]
+                    return let(x(1.0) / ((h0.T * u)[0] - r_q * ((seg.planform[:, 1].T * u)[0] + slope)))
 
                 def edges(a, s, line=None):  # points of the plots; line: where the flared hinge line meets the edges
                     for key, x in (("LE", lambda s: -xle(s)), ("TE", lambda s: seg.chord(s) - xle(s))):
                         if line is None:
                             mesh[key].append(let(a["p"] + x(s) * a["E"] * ex_loc))
                         else:  # edge: p + r axis + (x + x' r) u;  hinge line: p + q h
-                            slope = (x(1.0) - x(0.0)) / seg.length
-                            r_q = (h0.T * out_dir)[0] / (seg.planform[:, 1].T * out_dir)[0]
-                            q = x(s) / (h0x - r_q * ((seg.planform[:, 1].T * u)[0] + slope))
-                            mesh[key].append(let(a["p"] + let(q) * line))
+                            mesh[key].append(let(a["p"] + on_hinge_line(x, h0) * line))
                     mesh["EA"].append(a["p"])
 
                 shift_out = sp.S.Zero
+                if q_in is not None:
+                    r_axis[0] = let(q_in / axis_y)
                 if seg.hinge is not None:
                     nxt = segments[i_seg + 1]
                     h0 = nxt.planform * _Rz(seg.hinge.flare)[:, 0]  # hinge line in the planform
                     h0x = let((h0.T * u)[0])
                     shift_out = let((seg.chord(1.0) / 2 - xle(1.0)) * (h0.T * out_dir)[0] / h0x)  # mean width change
+                    q_hinge = on_hinge_line(front, h0)
+                    q_in = let(q_hinge * (h0.T * out_dir)[0])
+                    r_axis[1] = let(q_in / axis_y)
                 if i_seg == 0:
                     a0 = seg.anchor(tape, seg.nodes[0])
                     out["Pn"].append(node(seg.nodes[0], a0))
@@ -149,7 +163,7 @@ class LiftingLine:
                     if last and seg.hinge is not None:  # on the hinge line, hence common to both bodies
                         a1 = seg.anchor(tape, s1)
                         h = seg.hinge._hinge(tape, p, a1)[0][:, 0]
-                        out["Pn"].append(let(a1["p"] + (seg.chord(1.0) / 4 - xle(1.0)) / h0x * h))
+                        out["Pn"].append(let(a1["p"] + q_hinge * h))
                         edges(a1, s1, h)
                     else:
                         a1 = seg.anchor(tape, s1)

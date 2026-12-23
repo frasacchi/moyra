@@ -57,11 +57,12 @@ class RigidBody:
     def initial_state(R0=None):
         """Quaternion of a rotation matrix (identity by default)."""
         R = np.eye(3) if R0 is None else np.asarray(R0, dtype=float)
-        tr = np.trace(R)
-        w = np.sqrt(max(1.0 + tr, 0.0)) / 2
-        if w > 1e-8:
-            return np.array([w, (R[2, 1] - R[1, 2]) / (4 * w), (R[0, 2] - R[2, 0]) / (4 * w), (R[1, 0] - R[0, 1]) / (4 * w)])
-        raise NotImplementedError("rotation by ~180 deg: provide the quaternion directly")
+        # Largest column of 4 p p^T, which is linear in R: accurate for every angle, also near 180 deg
+        x, y, z = R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1]
+        P = np.block([[np.array([[1.0 + np.trace(R)]]), np.array([[x, y, z]])],
+                      [np.array([[x], [y], [z]]), R + R.T + (1.0 - np.trace(R)) * np.eye(3)]])
+        p = P[:, np.argmax(np.diag(P))]
+        return p / np.linalg.norm(p) * (1.0 if p[0] >= 0 else -1.0)
 
     def mass_force(self, x, u):
         R = quaternion_rotation(x)

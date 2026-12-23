@@ -57,8 +57,10 @@ def _fn(expr, shape, extra=()):
     def g(a_th, a_ps, a_ph, *ex):
         n = np.shape(a_th)
         vals = f(a_th, a_ps, a_ph, *ex)
-        out = [np.broadcast_to(np.asarray(v, dtype=float), n) for v in vals]
-        return np.stack(out, axis=0).reshape(tuple(shape) + n)
+        out = np.empty((len(vals), *n))
+        for i, v in enumerate(vals):
+            out[i] = v
+        return out.reshape(tuple(shape) + n)
 
     return g
 

@@ -49,6 +49,8 @@
 \section{Purpose and summary}
 \label{sec:summary}
 
+\emph{New to multibody dynamics?  Start with the quick start guide, Section~\ref{sec:guide}: a course from Newton's laws to a flexible multibody system.}
+
 This report does three things.
 (i)~It writes down, equation by equation, what MOYRA computes today and what the folding-wingtip (FFWT) wind-tunnel notebook builds with it.
 (ii)~It extracts the formulations of MBDyn and FENIAX from their sources and manuals, and compares them with MOYRA's.
@@ -1114,7 +1116,7 @@ locked wingtip & 33.04 & 25.43 & 22.81 & 22.34\\
 \bottomrule
 \end{tabular}
 \end{center}
-The floating wingtip raises the divergence speed by 19 to 27\,\%.  At the $8^\circ$ aft sweep of the tunnel model there is no divergence up to 60\,m/s.
+The floating wingtip raises the divergence speed by 20 to 27\,\%.  At the $8^\circ$ aft sweep of the tunnel model there is no divergence up to 60\,m/s.
 
 \begin{figure}[ht]
 \centering\includegraphics[width=\linewidth]{coco_divergence.png}
@@ -1154,13 +1156,13 @@ doublet lattice & 17.0 & 16.8 & 16.4 & 15.9 & 15.5 & 14.6\\
 \end{tabular}
 \end{center}
 \begin{itemize}
-\item \textbf{Static}: the fold angles agree within $1^\circ$ above 15\,m/s (Figure~\ref{fig:dlm}).
-\item \textbf{2--3\,Hz flutter}: with the lattice it starts 1.2 to 4.5\,m/s earlier, grows three to four times faster and has no upper limit.  Fig.~12b of the paper, also based on a lattice, has no upper limit either.
+\item \textbf{Static}: the fold angles agree within $1^\circ$ up to $5^\circ$ angle of attack and within $1.7^\circ$ at $8^\circ$ (Figure~\ref{fig:dlm}).
+\item \textbf{2--3\,Hz flutter}: with the lattice it starts 1.2 to 4.5\,m/s earlier, has growth rates of 1.1--1.4 instead of 0.1--0.4\,s$^{-1}$ at 25\,m/s, and no upper limit.  Fig.~12b of the paper, also based on a lattice, has no upper limit either.
 \item \textbf{11\,Hz flutter} at $5^\circ$: 31.4--38.2\,m/s instead of 30.7--35.4\,m/s.
 \item \textbf{Reason}: loads near the hinge.  On the undeformed wing the lifting line has $5\,\%$ more lift in total (paper: 6--8\,\%), $17\,\%$ more on the wingtip, $19\,\%$ more hinge moment and $26\,\%$ more damping of the fold
 motion.  Fitting the two lifts corrects the fold angle but not the growth rate.  A second part is geometric: the flared line crosses the three-quarter chord, where the
 incidence acts, 16\,mm inboard of the quarter chord, where the lift acts.  A strip cannot represent this; with a streamwise cut the growth rate at 21\,m/s falls from 0.90 to 0.59\,s$^{-1}$.
-\item \textbf{Not the reason}: unsteadiness.  The lift for harmonic incidence agrees within $5\,\%$ (in-phase part) at all frequencies; the unsteady part of the lifting line on top of the steady lattice gives 1.08 instead of 0.90\,s$^{-1}$.
+\item \textbf{Not the reason}: unsteadiness.  The in-phase part of the lift for harmonic incidence agrees within $6\,\%$ at all frequencies; the unsteady part of the lifting line on top of the steady lattice gives 1.08 instead of 0.90\,s$^{-1}$.
 \end{itemize}
 The tunnel (Fig.~12, read from the colours) shows large motion from between 17.5 and 20\,m/s at $8^\circ$ and from between 20 and 22.5\,m/s at $5^\circ$.  The lattice is therefore the better solution of the potential-flow problem but not closer to the experiment; the
 paper reports a shortfall of lift in the tunnel that neither model contains.
@@ -1171,6 +1173,23 @@ paper reports a shortfall of lift in the tunnel that neither model contains.
 \label{fig:dlm}
 \end{figure}
 
+\paragraph{Pressure.}  Figures~\ref{fig:dlmmesh} and~\ref{fig:dlmcp} (\code{dlm\_ffwt(5,21,pressure=true)}) compare the loads on the \emph{same} deformed wing, so that only the aerodynamic theory differs.  The lifting line has one
+force per strip and no pressure.  For the comparison this force is spread over the chord like the pressure of a flat plate in two-dimensional flow, computed with the same eight boxes; in two-dimensional flow the two maps would be identical, so
+the difference shows three-dimensional effects only.  The lifting line has $5\,\%$ more normal force on the inner wing (16.2 instead of 15.4\,N) and $18\,\%$ more on the wingtip (1.14 instead of 0.97\,N).  The difference is concentrated at three places: the root, where the
+swept lattice loses load at the wall; the outer edge, where the chordwise distribution collapses; and the strip inboard of the hinge.  There the load per span of the lifting line is a third too high, along the whole chord.  Behind the hinge line this
+strip belongs to the wingtip, which has aligned itself with the flow and carries little load; the lifting line gives the strip the incidence of the inner wing up to the trailing edge.
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{dlm_mesh.png}
+\caption{Meshes of the two methods on the equilibrium shape at $5^\circ$ and 21\,m/s.}
+\label{fig:dlmmesh}
+\end{figure}
+\begin{figure}[p]
+\centering\includegraphics[width=0.93\linewidth]{dlm_pressure.png}
+\caption{Pressure difference between lower and upper side, drawn on the undeformed planform, flow from top to bottom.  Black: hinge line.  Bottom: load per span.}
+\label{fig:dlmcp}
+\end{figure}
+
 \paragraph{How far the results can be trusted.}
 \begin{itemize}
 \item \emph{Flutter limits.}  The growth rates of the 2--3\,Hz mode are below $0.5$\,s$^{-1}$ with the lifting line, less than $4\,\%$ damping ratio.  The onset is robust against the number of strips (0.1--0.2\,m/s) but not
@@ -1178,6 +1197,8 @@ against the aerodynamic theory (1--5\,m/s); the upper limit is not reliable.
 \item \emph{Stall.}  Angles of attack stay below $5^\circ$ on the 2--3\,Hz cycle at $5^\circ$, but reach $10^\circ$ on the 11\,Hz cycles.  The amplitudes of the large motion are only indicative.
 \item \emph{Planform factors.}  The fold-dependent factors of (P\,60) are not included.
 \end{itemize}
+
+\input{quick_start}
 
 \appendix
 \section{Identities used}
@@ -1239,6 +1260,13 @@ D13 & \code{symbolic\_model.py}, \code{\_gen\_cxx} & uses the undefined names \c
 \bibitem{PE2011} R.\ Palacios, B.\ Epureanu, An intrinsic description of the nonlinear aeroelasticity of very flexible wings, 52nd AIAA/ASME/ASCE/AHS/ASC Structures, Structural Dynamics and Materials Conf., 2011.
 \bibitem{Baumgarte} J.\ Baumgarte, Stabilization of constraints and integrals of motion in dynamical systems, \emph{Comput.\ Methods Appl.\ Mech.\ Eng.} 1(1), 1972.
 \bibitem{Shabana} A.\,A.\ Shabana, \emph{Dynamics of Multibody Systems}, 4th ed., Cambridge Univ.\ Press, 2013.
+\bibitem{Newton} I.\ Newton, \emph{Philosophiae Naturalis Principia Mathematica}, Royal Society, London, 1687.
+\bibitem{Woernle} C.\ Woernle, \emph{Multibody Systems: An Introduction to the Kinematics and Dynamics of Systems of Rigid Bodies}, Springer, 2024.
+\bibitem{Shabana3} A.\,A.\ Shabana, \emph{Dynamics of Multibody Systems}, 3rd ed., Cambridge Univ.\ Press, 2005.
+\bibitem{Chaudhary2} H.\ Chaudhary, S.\,K.\ Saha, V.\ Gupta, \emph{Dynamics and Balancing of Multibody Systems: Application to Rural and Robotic Systems}, 2nd ed., Springer, 2025.
+\bibitem{Chaudhary1} H.\ Chaudhary, S.\,K.\ Saha, \emph{Dynamics and Balancing of Multibody Systems}, Lecture Notes in Applied and Computational Mechanics 37, Springer, 2009.
+\bibitem{Billingsley} J.\ Billingsley, \emph{Essentials of Dynamics and Vibrations}, 2nd ed., Springer, 2025.
+\bibitem{UK92} F.\,E.\ Udwadia, R.\,E.\ Kalaba, A new perspective on constrained motion, \emph{Proc.\ R.\ Soc.\ Lond.\ A} 439, 407--410, 1992.
 \bibitem{MBDynMan} MBDyn technical manual, \code{manual/tecman/*.tex}, local checkout \code{gitDev/mbdyn}; Wallrapp's stress-stiffening reference and the integrator papers are cited there.
 \bibitem{FENIAXdocs} FENIAX documentation (\code{theory\_intrinsic.md}, \code{multibody.md}, \code{multibody\_mbdyn.md}), local checkout \code{gitDev/FENIAX}; flared-hinge global-aerodynamics pattern after Cheng, Cea, Palacios (AIAA 2024-1441, 2025-0714) as cited there.
 \end{thebibliography}

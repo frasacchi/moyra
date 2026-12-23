@@ -44,7 +44,8 @@ class EulerChebyshevBeam:
 
     L, rho_A : length, mass per length.  I_rot = (Ix, Iy, Iz) rotary inertia per length (about x, y(beam axis), z).
     EIx, GJ, EIz, EI12 : bending (about x -> kappa_x), torsion (about y), chordwise bending (about z), coupling.
-    n_theta, n_psi, n_phi : number of shape functions of each angle family.
+    n_theta, n_psi, n_phi : number of shape functions of the angles about x (out-of-plane bending), z (in-plane bending) and y (twist);
+    order of the rotations: 3-1-2, i.e. psi, theta, phi.
     """
 
     def __init__(self, L, rho_A, I_rot, EIx, GJ, EIz, EI12=0.0, n_theta=4, n_psi=0, n_phi=0, n_s=14, n_g=10):
@@ -176,10 +177,19 @@ class EulerChebyshevBeam:
 
     # ------------------------------------------------------------------ section / tip kinematics
     def position(self, q, s_stations=None):
-        """Section positions ``p(s)`` at the outer Gauss stations (``s_out``)."""
-        a, _, _ = self._angles(np.asarray(q, dtype=float))
-        p, _ = self._position_jacobians(a)
-        return p
+        """Section positions ``p(s)``, ``(n, 3)``, at the arc lengths ``s_stations`` (default: the outer Gauss stations ``s_out``)."""
+        q = np.asarray(q, dtype=float)
+        if s_stations is None:
+            return self._position_jacobians(self._angles(q)[0])[0]
+        s = np.atleast_1d(np.asarray(s_stations, dtype=float))
+        x, w = np.polynomial.legendre.leggauss(self.n_g + 2)
+        nodes = 0.5 * s[:, None] * (x + 1.0)
+        a, off = np.zeros((3, nodes.size)), 0
+        for fam, nf in enumerate(self.nfam):
+            if nf:
+                a[fam] = q[off : off + nf] @ shape_set(nf, nodes.ravel(), self.L)[0]
+            off += nf
+        return np.einsum("dsg,sg->sd", S.ey_fn(*a).reshape(3, *nodes.shape), 0.5 * s[:, None] * w)
 
     def tip(self, q):
         """``(p_L, E_L, P_L, W_L)``: tip position, triad, ``dp_L/dq`` (3, nq) and ``omega_L = W_L qd`` (3, nq)."""

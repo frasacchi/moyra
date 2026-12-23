@@ -100,13 +100,25 @@ Example: tunnel model of the paper, continued with COCO:
 
     python Examples/coco_ffwt/tunnel_ffwt.py          # export (about 1 min); --frequencies: comparison with the paper's Table 3
     coco_ffwt                                         % MATLAB, in Examples/coco_ffwt; steps 'ep','hopf','sweep','lco','plot','check','motion','div','gif'
-    dlm_ffwt(5)                                       % MATLAB: same wing with the doublet lattice of tangle about the nonlinear equilibrium (flutter only)
+    dlm_ffwt(5)                                       % MATLAB: same wing with the doublet lattice of tangle about the nonlinear equilibrium (flutter only);
+                                                      % pressure=true: meshes, pressure maps and their difference
     python Examples/coco_ffwt/animate_ffwt.py        # film of the wing with its strips from the disturbed equilibrium (moyra/multibody/visual.py)
 
 Tests: `tests/test_aeroelastic.py`; equations, checks and results: report, section "Aeroelastic model, stability and continuation".
 
 Not done: stall, drag and leading-edge suction, apparent-mass accelerations, fold-dependent planform factors (paper eq. 60), initial curvature and kinks,
 mean-axis/free-free mode-shape reduction of the floating beam.
+
+### Quick start guide   **done** (`docs/eom_report/quick_start.tex`, `Examples/flag/`)
+
+Course from Newton's laws to flexible multibody systems, section 14 of the report.  Final example: flag of four flexible legs with spherical joints, held at one
+corner; `flag_from_scratch.py` (points, constant matrices, numpy only) and `flag_moyra.py` (exact beams, Udwadia-Kalaba) agree to 0.1 mm.
+
+    python Examples/flag/flag_from_scratch.py --film [--pole] [--N 1]
+    python Examples/flag/flag_moyra.py --n 3
+    python Examples/flag/flag_figure.py
+
+Tests: `tests/test_flag.py`.
 
 ## Hygiene (review defects)   **done**
 | item | where | status |

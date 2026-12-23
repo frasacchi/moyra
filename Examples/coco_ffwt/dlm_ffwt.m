@@ -4,6 +4,7 @@ function out = dlm_ffwt(aoa,U,opts)
 %   out = dlm_ffwt(5)                        root angle of attack 5 deg, airspeeds 14:1:44 m/s
 %   out = dlm_ffwt(5,16:0.5:24,nc=8)         other airspeeds, 8 boxes along the chord
 %   dlm_ffwt([],[],plot=true)                figure from all stored results (results/dlm_*.mat)
+%   dlm_ffwt(5,21,pressure=true)             meshes, pressure maps of both methods and their difference (results/dlm_mesh.png, dlm_pressure.png)
 %
 % Same beam, joints, masses and strips (class TUNNEL_FFWT); only the map from the motion of the strips to their normal force and
 % moment is exchanged.  Geometric nonlinearity:
@@ -28,6 +29,7 @@ arguments
 	opts.fold (1,1) double = 13                           % fold angle of that fit, deg
 	opts.tag string = ""
 	opts.plot (1,1) logical = false
+	opts.pressure (1,1) logical = false
 	opts.tangle_dir string = ""
 end
 here = fileparts(mfilename('fullpath'));  addpath(here)
@@ -39,6 +41,7 @@ end
 s = load(fullfile(here,'tunnel_ffwt_start.mat'));
 p = TUNNEL_FFWT();  p.Aoa = deg2rad(aoa);
 nz = double(s.fold);
+if opts.pressure, out = plot_pressure(here,p,s.X0(1:nz),aoa,U(1),opts);  return, end
 out = struct('aoa',aoa,'U',U,'nc',opts.nc,'nsub',opts.nsub);
 for m = opts.models, z.(m) = s.X0(1:nz); end
 out.kappa = planform_factors(p,nz,opts);
@@ -246,6 +249,7 @@ P1 = Pe(col,:) + (xq-0.25).*ce(col).*ex;  P3 = Pe(col+1,:) + (xq-0.25).*ce(col+1
 Pj = (Pe(col,:) + Pe(col+1,:))/2 + (xc-0.25).*(ce(col)+ce(col+1))/2.*ex;
 d = P3 - P1;  width = hypot(d(:,2),d(:,3));  l = (ce(col)+ce(col+1))/(2*nc);
 g = struct('n',n,'offset_P1',P1,'offset_P3',P3,'offset_l',(P1+P3)/2,'offset_j',Pj,'N',[0*width -d(:,3) d(:,2)]./width,'A',width.*l,'l',l);
+g.col = col;  g.row = row;  g.Pe = Pe;  g.ce = ce;  g.ye = ye;   % for the plots
 g.W = zeros(n,2*N);  g.S = zeros(N,n);  g.Sx = g.S;
 arm = 2*(0.75 - k.xle(:)./k.c(:)).';                      % 3/4 chord behind the beam axis, in semichords of the strip
 for i = 1:n
@@ -282,7 +286,7 @@ if isempty(stored) || ~isequal(now,key)
 	q = p;  q.Aoa = 0;  [LE,TE,EA] = get_mesh(q,zeros(12,1));  t = TE - LE;
 	[~,f.nh] = max(abs(t(2,:)./t(1,:)));                   % the only boundary that is not along the flow is the hinge line
 	line = @(P,y) interp1(P(2,:),P(1,:),y,'linear','extrap');
-	f.c = @(y) line(TE,y) - line(LE,y);  f.xa = @(y) line(EA,y) - line(LE,y);
+	f.c = @(y) line(TE,y) - line(LE,y);  f.xa = @(y) line(EA,y) - line(LE,y);  f.xle = @(y) line(LE,y);
 	f.yq = LE(2,:) + t(2,:)/4;  f.ys = (EA(2,1:end-1) + EA(2,2:end))/2;  f.xs = (EA(1,1:end-1) + EA(1,2:end))/2;
 	h = [LE(2,f.nh) t(2,f.nh)];  f.yh = @(x) h(1) + x*h(2);  f.h = t(:,f.nh)/norm(t(:,f.nh));  f.H = EA(:,f.nh);
 	stored = f;  key = now;
@@ -328,4 +332,76 @@ for m = ["LL" "DLM"]
 end
 xlabel('airspeed [m/s]'); ylabel('root angle of attack [deg]'); title('Unstable ranges (solid: 2-3 Hz, dotted: 11 Hz)')
 exportgraphics(f,fullfile(here,'results','dlm_comparison.png'),'Resolution',160);  close(f)
+end
+
+function out = plot_pressure(here,p,z,aoa,U,opts)
+%PLOT_PRESSURE Meshes, pressure difference of the lattice, equivalent pressure of the lifting line, and their difference
+% Both methods on the same deformed wing, the equilibrium with the lattice.  The lifting line has one normal force per strip and no
+% pressure: its force, interpolated linearly along inner wing and wingtip, is spread over the chord like the pressure of a flat plate in two-dimensional flow, computed with the same number of
+% boxes.  In two-dimensional flow the two maps would be equal; the difference shows the three-dimensional effects only.
+p.U_inf = U;  z = equilibrium(p,z,"DLM",opts);  [k,N] = kinematics(p,[z; 0*z]);  g = grid_boxes(p,z,k,opts);  f = flat_wing(p);
+motion = [k.alpha; k.red];  nc = opts.nc;  ns = opts.nsub;  q = 0.5*k.rho*k.V2;
+cp = reshape(tangle.dlm.calc_Qjj(g,U/p.a_inf,0,1),g.n,g.n)\(g.W*motion);
+F = real(line_transfer(p,k,0))*motion;  cn = F(1:N)./(q.*k.c.*k.ds);
+xq = ((1:nc)-0.75)/nc;  xc = ((1:nc)'-0.25)/nc;  w = (1./(xc - xq))\ones(nc,1);  w = nc*w/sum(w);   % flat plate, mean 1
+FD = g.S*cp.*q;  nh = f.nh;  mid = (g.ye(1:end-1) + g.ye(2:end))/2;
+strip_load = cn.*k.c;  inner = (1:N*ns)' <= (nh-1)*ns;    % chord times normal force coefficient, equal to that of the boxes in a column
+load_ll = [interp1(f.ys(1:nh-1),strip_load(1:nh-1),mid(inner),'linear','extrap'); interp1(f.ys(nh:N),strip_load(nh:N),mid(~inner),'linear','extrap')];
+load_dlm = accumarray(g.col,cp.*g.l);  cl = load_ll(g.col)./f.c(mid(g.col)).*w(g.row);
+out = struct('aoa',aoa,'U',U,'cp_lattice',cp,'cp_line',cl,'force_lattice',FD,'force_line',F(1:N),'y',mid,'load_lattice',load_dlm,'load_line',load_ll);
+fprintf('normal force [N]: lattice %.3f + %.3f, lifting line %.3f + %.3f (inner wing + wingtip); fold angle %.2f deg\n', ...
+	sum(FD(1:nh-1)),sum(FD(nh:end)),sum(F(1:nh-1)),sum(F(nh:N)),rad2deg(z(end)));
+d = cp - cl;  fprintf('cp: lattice %.2f to %.2f, lifting line %.2f to %.2f, difference %.2f to %.2f\n',min(cp),max(cp),min(cl),max(cl),min(d),max(d));
+
+blue = [205 226 251; 158 197 244; 109 166 236; 57 135 229; 37 106 191; 24 79 149; 13 54 107]/255;
+seq = interp1(linspace(0,1,7),blue,linspace(0,1,256));
+dvg = interp1([0 0.25 0.5 0.75 1],[24 79 149; 109 166 236; 240 239 236; 236 131 90; 165 42 42]/255,linspace(0,1,256));
+grey = [0.45 0.45 0.45];  orange = [235 104 52]/255;  dark = blue(6,:);
+[LE,TE,EA,QC] = get_mesh(p,z);
+where = sprintf('%g deg, %g m/s, fold angle %.1f deg',aoa,U,rad2deg(z(end)));
+if ~isfolder(fullfile(here,'results')), mkdir(fullfile(here,'results')); end
+fig = figure('Visible','off','Position',[50 50 1500 560]);  tiledlayout(1,2,'TileSpacing','compact','Padding','compact');
+% meshes
+ax = nexttile; hold(ax,'on')
+corner = @(e,x) g.Pe(e,:) + (x-0.25).*g.ce(e).*[1 0 0];
+V = [corner(g.col,(g.row-1)/nc); corner(g.col+1,(g.row-1)/nc); corner(g.col+1,g.row/nc); corner(g.col,g.row/nc)];
+patch('Vertices',V,'Faces',reshape(1:4*g.n,[],4),'FaceColor',[0.93 0.95 0.98],'EdgeColor',grey,'LineWidth',0.5)
+a = [g.offset_P1 g.offset_P3 nan(g.n,3)]';  a = reshape(a,3,[]);
+h = plot3(a(1,:),a(2,:),a(3,:),'-','Color',dark,'LineWidth',1.4);
+h(2) = plot3(g.offset_j(:,1),g.offset_j(:,2),g.offset_j(:,3),'.','Color',orange,'MarkerSize',6);
+view3(ax);  legend(ax,h,{'doublet lines','control points'},'Location','northeast');  title(ax,sprintf('Doublet lattice: %d boxes (%s)',g.n,where))
+ax = nexttile; hold(ax,'on')
+V = [LE(:,1:end-1) LE(:,2:end) TE(:,2:end) TE(:,1:end-1)]';
+patch('Vertices',V,'Faces',reshape(1:4*N,[],4),'FaceColor',[0.93 0.95 0.98],'EdgeColor',grey,'LineWidth',0.5)
+wake = reshape([QC; QC+[0.22;0;0]; nan(3,N+1)],3,[]);
+h = plot3(wake(1,:),wake(2,:),wake(3,:),'-','Color',[0.6 0.72 0.88],'LineWidth',0.9);
+h(2) = plot3(k.Pm(1,:),k.Pm(2,:),k.Pm(3,:),'.','Color',orange,'MarkerSize',12);
+h(3) = plot3(EA(1,:),EA(2,:),EA(3,:),'k-','LineWidth',1.4);  h(4) = plot3([LE(1,nh) TE(1,nh)],[LE(2,nh) TE(2,nh)],[LE(3,nh) TE(3,nh)],'-','Color',orange,'LineWidth',2);
+view3(ax);  legend(ax,h,{'trailing vortices','control points','beam axis','hinge line'},'Location','northeast');  title(ax,sprintf('Lifting line: %d strips, same deformed wing',N))
+exportgraphics(fig,fullfile(here,'results','dlm_mesh.png'),'Resolution',160);  close(fig)
+% pressure on the undeformed planform, load along the span
+fig = figure('Visible','off','Units','pixels','Position',[50 50 1130 1210]);  scale = 940/1.17;   % pixels per metre, the same in all axes
+spot = @(bottom,height) axes(fig,'Units','pixels','Position',[80 bottom 940 height]);
+ye = g.ye(:);  y = [ye(g.col) ye(g.col+1) ye(g.col+1) ye(g.col)];  x = [g.row-1 g.row-1 g.row g.row]/nc;
+x = f.xle(y) + x.*f.c(y);  top = max([cp; cl]);  lim = max(abs(d));  yh = f.yh([0 1]);
+maps = {cp,seq,[0 top],['Doublet lattice, $c_p$ (' where ')']; cl,seq,[0 top],'Lifting line, $c_p$: strip force with the chordwise shape of a flat plate'; ...
+	d,dvg,[-lim lim],'Difference of $c_p$: doublet lattice minus lifting line'};
+for i = 1:3
+	ax = spot(1210 - 40 - 0.3*scale - (i-1)*(0.3*scale + 58),0.3*scale);  patch(ax,y',x',maps{i,1}','EdgeColor',[1 1 1],'LineWidth',0.3);  hold(ax,'on')
+	plot(ax,yh,f.xle(yh) + [0 1].*f.c(yh),'k-','LineWidth',1.8)
+	set(ax,'YDir','reverse','XLim',[0 1.17],'YLim',[-0.06 0.24],'Box','on');  colormap(ax,maps{i,2});  clim(ax,maps{i,3});  c = colorbar(ax);  c.Units = 'pixels';  c.Position = [1035 ax.Position(2) 18 ax.Position(4)];  ax.Position(3) = 940;
+	title(ax,maps{i,4},'Interpreter','latex');  ylabel(ax,'x [m]')
+end
+ax = spot(60,205);  hold(ax,'on');  grid(ax,'on')
+h = plot(mid,1e3*load_ll,'-','Color',orange,'LineWidth',1.8);  h(2) = plot(mid,1e3*load_dlm,'-','Color',dark,'LineWidth',1.8);
+h(3) = plot(mid,1e3*(load_dlm-load_ll),'--','Color',grey,'LineWidth',1.5);  xline(f.yq(nh),'k:');  xlim([0 1.17])
+xlabel('spanwise coordinate of the undeformed wing [m]');  ylabel('$c\,c_n$ [mm]','Interpreter','latex');  title('Load per span (dotted: hinge line at the quarter chord)')
+legend(h,{'lifting line','doublet lattice','difference'},'Location','northeast')
+exportgraphics(fig,fullfile(here,'results','dlm_pressure.png'),'Resolution',160);  close(fig)
+save(fullfile(here,'results','dlm_pressure.mat'),'out')
+
+	function view3(ax)
+		daspect(ax,[1 1 1]);  xlim(ax,[-0.06 0.48]);  ylim(ax,[0 1.17]);  zlim(ax,[-0.03 0.3]);  view(ax,-60,30);  grid(ax,'on')
+		xlabel(ax,'x, flow [m]');  ylabel(ax,'y [m]');  zlabel(ax,'z [m]')
+	end
 end

@@ -5,11 +5,13 @@
 \fcolorbox{gray!50}{yellow!7}{\begin{minipage}{\dimexpr\linewidth-2\fboxsep-2\fboxrule}
 \IfFileExists{textbook/#2.png}{%
 \begin{minipage}[c]{0.61\linewidth}\setlength{\parskip}{3pt}\textbf{Everyday picture.}\ #1\end{minipage}\hfill
-\begin{minipage}[c]{0.36\linewidth}\centering\includegraphics[width=\linewidth,height=4.6cm,keepaspectratio]{textbook/#2.png}\\[1pt]{\scriptsize #3}\end{minipage}}%
+\begin{minipage}[c]{0.36\linewidth}\begin{classic}[colback=classicred!13!white,opacityback=1]\includegraphics[width=\linewidth,height=4.4cm,keepaspectratio]{textbook/#2.png}\\[1pt]{\scriptsize #3}\end{classic}\end{minipage}}%
 {\setlength{\parskip}{3pt}\textbf{Everyday picture.}\ #1}\end{minipage}}\par\medskip}
-% Own drawing (guide_figures.py): file, width, caption, translation to the pictures in the books
-\newcommand{\ownfigure}[4]{\begin{center}\includegraphics[width=#2\linewidth]{guide_#1.pdf}\\[2pt]\begin{minipage}{0.92\linewidth}\small\centering #3\\ {\footnotesize\color{gray!80!black}#4}\end{minipage}\end{center}}
-\newcommand{\bookfigure}[4]{\IfFileExists{textbook/#1.png}{\begin{center}\includegraphics[width=#2\linewidth]{textbook/#1.png}\\[1pt]{\small #3\ {\scriptsize (#4)}}\end{center}}{}}
+% Own drawing (guide_figures.py), below it the classical figure of the books: file, width, caption, credit and translation of the symbols, classical figure(s)
+\newcommand{\classicimage}[2]{\IfFileExists{textbook/#1.png}{\includegraphics[width=#2\linewidth]{textbook/#1.png}}{}}
+\newcommand{\ownfigure}[5]{\begin{center}\includegraphics[width=#2\linewidth]{guide_#1.pdf}\\[2pt]{\small #3}\end{center}
+\begin{center}\begin{minipage}{0.80\linewidth}\begin{classic}#5\par\vspace{2pt}{\footnotesize\textbf{Classical textbook figure:} #4}\end{classic}\end{minipage}\end{center}}
+\newcommand{\bookfigure}[4]{\IfFileExists{textbook/#1.png}{\begin{center}\begin{minipage}{0.80\linewidth}\begin{classic}\includegraphics[width=#2\linewidth]{textbook/#1.png}\par\vspace{2pt}{\footnotesize\textbf{Classical textbook figure:} #4.  #3}\end{classic}\end{minipage}\end{center}}{}}
 \newcommand{\Wo}[1]{[W~#1]}
 \newcommand{\Sh}[1]{[S~#1]}
 \newcommand{\Ch}[1]{[C~#1]}
@@ -52,8 +54,8 @@ Green background: what the code does.  The formulas and hand calculations of thi
 Start with B for the picture, use W for the logic of Lessons 2 to 6 (its notation is the cleanest) and S for Lesson 7.  C is the source for projection methods and closed loops.
 
 \paragraph{Pictures.}  The yellow boxes give an everyday picture of each lesson.  An analogy helps to remember an equation; it does not prove it.  The drawings use one colour for one term of the equations, everywhere: black is fixed in space, \textcolor[HTML]{1F5FBF}{blue} belongs to the frame of the body, \textcolor{gray}{grey} is the undeformed state or what cancels,
-\textcolor[HTML]{D9541E}{orange} is a deformation, a gap or a force, \textcolor[HTML]{12805C}{green} is the result.  Books draw the same things with potato-shaped bodies; the grey line below a drawing says where, and translates the symbols.  Four figures are taken from the
-books and carry their numbers there.  They are copyrighted by the publishers and reproduced for private study only: do not pass this PDF on with them.
+\textcolor[HTML]{D9541E}{orange} is a deformation, a gap or a force, \textcolor[HTML]{12805C}{green} is the result.  \textbf{Red background: classical textbook figures}, which the drawings are inspired by.  They show the same thing for a body of any shape; the line below them translates their symbols.  Look at the drawing first, then find each of its arrows in the classical figure.  The classical figures are
+copyrighted by the publishers and reproduced for private study only: do not pass this PDF on with them.
 
 \paragraph{Dictionary.}  The books use different letters for the same thing.
 \begin{center}\small
@@ -78,7 +80,7 @@ $\tilde a$ or $\sk a$ is the matrix of the cross product, $\tilde a\,b=a\times b
 speed up a train by pushing against the wall of the carriage from inside.
 
 Angular momentum: if the push between the skaters did \emph{not} act along the line joining them, they would start to spin about each other from nothing.  Nobody has ever seen this; the strong form of law III forbids it.}{none}{}
-\ownfigure{momentum}{0.86}{Lesson 1 in one picture: the inner forces cancel in pairs, only the outer ones move $S$.}{Potato version: W, Fig.~4.2, for the general case of many bodies K and mass elements $\dd m$.}
+\ownfigure{momentum}{0.86}{Lesson 1 in one picture: the inner forces cancel in pairs, only the outer ones move $S$.}{W, Fig.~4.2, for the general case of many bodies K and mass elements $\dd m$.}{\classicimage{W4_2}{0.42}}
 Newton's \emph{Principia} \cite{Newton} starts from three axioms.  In modern words, for a particle of mass $m$ observed from an inertial frame:
 \begin{enumerate}[label=\Roman*.]
 \item without force the velocity stays constant;
@@ -165,7 +167,7 @@ momentum stays fixed in space, the body does not.
 A figure skater who pulls the arms in turns faster: $L=I\omega$ is constant, and $I$ becomes smaller.  A rigid body cannot do this, a flexible one can (Lesson~7).
 
 The rod below: put a coin on the free end of a hinged ruler and let it fall.  The ruler runs away from under the coin.}{none}{}
-\ownfigure{rigid}{0.86}{A rigid body: position and heading change, the numbers $\xi$ never do.}{Potato version: S, Fig.~1.10, with $R^i=r_0$, $u^i=R\,\xi$, $r^i=x$.}
+\ownfigure{rigid}{0.86}{A rigid body: position and heading change, the numbers $\xi$ never do.}{S, Fig.~1.10, with $R^i=r_0$, $u^i=R\,\xi$, $r^i=x$.}{\classicimage{S1_10}{0.38}}
 A rigid body is a set of particles with constant $\xi$.  Insert $v=v_0+\omega\times\rho$ into the sums of Lesson~1 and replace sums by $\int\dd m$.  Three integrals appear, and no others:
 \begin{equation}
 m=\int\dd m,\qquad m\,c=\int\rho\,\dd m,\qquad I_0=\int\tilde\rho\T\tilde\rho\,\dd m=\int\big(|\rho|^2\,1-\rho\rho\T\big)\dd m. \label{eq:g-inertia}
@@ -320,7 +322,7 @@ D & as A, also with redundant constraints & a pseudo-inverse in every step, drif
 like a picture frame.
 
 Redundant constraints are a table with four legs.  Three legs decide how the table stands.  The fourth one adds nothing to the motion, and nobody can say from statics alone how much it carries.  That is what a rank deficient $G$ means: the motion is known, the $\lambda$ are not.}{none}{}
-\ownfigure{joint}{0.86}{A spherical joint is the statement that a gap is closed, together with the force that keeps it closed.}{Potato version: W, Fig.~9.10, the same letters $r_i,c_i,r_j,c_j$; the gap is called $l$ there.}
+\ownfigure{joint}{0.86}{A spherical joint is the statement that a gap is closed, together with the force that keeps it closed.}{W, Fig.~9.10, the same letters $r_i,c_i,r_j,c_j$; the gap is called $l$ there.}{\classicimage{W9_10}{0.42}}
 \paragraph{Spherical joint.}  Point $c_i$ of body $i$ coincides with point $c_j$ of body $j$; the bodies may turn freely against each other.  Differentiate $r_j+c_j-r_i-c_i=0$ twice with \eqref{eq:g-vel} and \eqref{eq:g-acc}
 \Wo{9.17--9.22}:
 \begin{align}
@@ -338,7 +340,7 @@ f=6n-\sum_{i=1}^{n_G}(6-f_i)=\sum_if_i-6\,(n_G-n) \label{eq:g-gruebler}
 degrees of freedom, if all constraints are independent; $n_G-n$ is the number of closed loops \Wo{9.8, 9.9}.  Always compare with the rank of $G$.
 
 \paragraph{Closed loops.}  A chain of bodies that returns to its start is closed by the last joint.  One can cut this joint, describe the open chain with road B and add the cut joint as constraint with multipliers.
-\ownfigure{loop}{0.80}{Cutting the loop of the flag at corner D.}{Potato version: W, Fig.~11.1: the scissors mark the cut joint (``secondary joint''), $\mathcal K_a$ and $\mathcal K_b$ are the two free ends.}
+\ownfigure{loop}{0.80}{Cutting the loop of the flag at corner D.}{W, Fig.~11.1: the scissors mark the cut joint (``secondary joint''), $\mathcal K_a$ and $\mathcal K_b$ are the two free ends.}{\classicimage{W11_1}{0.72}}
 \bookfigure{C3_3}{0.5}{The same for a four-bar linkage: the multipliers $\lambda_1,\lambda_2$ are the force in the cut joint, with opposite signs on both sides.}{C, Fig.~3.3}
 Roads A and D need no cut: every joint is a constraint.  This is how the flag is treated in Lesson~10.
 
@@ -361,7 +363,7 @@ the bending is $q_f$.
 Shape functions are a small box of letters: with $n$ letters you can write many words, not all.  More letters, more words; that is convergence.
 
 The factor $R\T$ in front of $g$: for the camera on the boat, it is gravity that sways.}{none}{}
-\ownfigure{flexible}{1.0}{A flexible body in three steps.  The only new thing compared with the phone of Lesson~3 is the orange arrow.}{Potato version: S, Fig.~1.13 (panels 1 and 2) and Fig.~5.1 (panel 3), with $u_o^i=\rho_0$, $u_f^i=u$, $u^i=\rho$, $R^i=r_0$, $r^i=x$.}
+\ownfigure{flexible}{1.0}{A flexible body in three steps.  The only new thing compared with the phone of Lesson~3 is the orange arrow.}{S, Fig.~1.13 (panels 1 and 2) and Fig.~5.1 (panel 3), with $u_o^i=\rho_0$, $u_f^i=u$, $u^i=\rho$, $R^i=r_0$, $r^i=x$.}{\classicimage{S1_13}{0.52}\hfill\classicimage{S5_1}{0.36}}
 \paragraph{Idea.}  Give the body a frame that moves with it and describe the deformation \emph{relative to this frame} by a few shape functions.  This is the floating frame of reference \Sh{\S5.1}.
   For a particle at $\rho$ in body components,
 \begin{equation}

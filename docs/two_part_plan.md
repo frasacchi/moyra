@@ -99,7 +99,8 @@ damping, `equilibrium`, `stability`, `hopf`, MATLAB export with exact Jacobians 
 Example: tunnel model of the paper, continued with COCO:
 
     python Examples/coco_ffwt/tunnel_ffwt.py          # export (about 1 min); --frequencies: comparison with the paper's Table 3
-    coco_ffwt                                         % MATLAB, in Examples/coco_ffwt; steps 'ep','hopf','sweep','lco','plot','check'
+    coco_ffwt                                         % MATLAB, in Examples/coco_ffwt; steps 'ep','hopf','sweep','lco','plot','check','motion','div','gif'
+    python Examples/coco_ffwt/animate_ffwt.py        # film of the wing with its strips from the disturbed equilibrium (moyra/multibody/visual.py)
 
 Tests: `tests/test_aeroelastic.py`; equations, checks and results: report, section "Aeroelastic model, stability and continuation".
 

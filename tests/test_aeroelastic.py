@@ -17,7 +17,8 @@ from matlab_roundtrip_check import find_matlab  # noqa: E402
 from moyra.beam import section as S  # noqa: E402
 from moyra.beam.shapes import shape_set  # noqa: E402
 from moyra.multibody import SymbolicBeam, SymbolicMultibodySystem, ffwt_system  # noqa: E402
-from moyra.multibody.aero import M_I, N_I, PHI_0, AeroelasticSystem, ffwt_aeroelastic, influence_matrix, wing_lifting_line  # noqa: E402
+from moyra.multibody.aero import M_I, N_I, PHI_0, AeroelasticSystem, ffwt_aeroelastic, graded_strips, influence_matrix, wing_lifting_line  # noqa: E402
+from moyra.multibody.visual import animate  # noqa: E402
 
 # ---------------------------------------------------------------------- non-uniform beam
 L = 1.3
@@ -226,6 +227,50 @@ def test_goland_wing_flutter():
     assert np.isclose(U, 137.2, rtol=0.025)  # published value; the difference is the neglected apparent mass
 
 
+# ---------------------------------------------------------------------- mesh, beam axis in the chord, simulation, film
+def test_strip_mesh_and_position_of_the_beam_axis():
+    nodes = graded_strips(5, 4, 0.3)
+    w = [np.diff(n) * scale for n, scale in zip(nodes, (1.0, 0.3))]
+    assert np.allclose([n[-1] for n in nodes], 1) and (np.concatenate(w) > 0).all()
+    assert np.isclose(w[0][-1] + (w[0][-1] - w[0][-2]) / 2, w[1][0] - (w[1][1] - w[1][0]) / 2)  # no jump at the hinge
+    ae = ffwt_aeroelastic(*nodes, n_theta=2, n_psi=1, n_phi=1, n_s=6)
+    val = dict(L_w=1.0, EIx_w=10, GJ_w=5, EIz_w=30, L_f=0.3, Lambda=-0.3, Sweep_w=-0.2, Sweep_f=-0.2, Aoa=0.05, x_ea=0.3, U_inf=15, m_f=0.2,
+               X_f=(0.01, 0.15, 0), c_root=0.2, c_hinge=0.14, c_tip=0.122)
+    ae.set_values(**val, k_ea=1.0)
+    k = ae.terms(np.zeros((ae.nX, 1)))
+    assert np.allclose(k["xle"], 0.3 * 0.2)  # leading edge parallel to the beam axis
+    m = ae.mesh(np.zeros(ae.nX), Aoa=0.0)
+    for name, part in (("LE", slice(0, 6)), ("TE", slice(0, 6)), ("LE", slice(5, 10)), ("TE", slice(5, 10))):  # straight edges
+        x, y, _ = m[name][:, part]
+        assert np.abs(np.polyval(np.polyfit(y, x, 1), y) - x).max() < 1e-12
+    h = m["TE"][:, 5] - m["LE"][:, 5]
+    assert np.isclose(np.arctan2(h[1], h[0]), -0.3)  # hinge line at the flare angle from the flow
+    z = np.r_[0.1, 0.05, 0.02, 0.03]
+    a, b = (ae.mesh(np.r_[z, fold, np.zeros(ae.nX - 5)]) for fold in (0.0, 0.7))
+    moved = [np.abs(a[n] - b[n]).max(0) for n in ("LE", "TE", "EA")]
+    assert max(d[:6].max() for d in moved) < 1e-12 and min(d[6:].min() for d in moved) > 1e-3  # folding leaves the hinge line in place
+    # strip loads about the beam axis: moving the axis with the masses and the motion fixed only moves the moment
+    ae.set_values(k_ea=0.0)
+    assert np.allclose(ae.terms(np.zeros((ae.nX, 1)))["xle"][0], 0.3 * k["c"][0])
+
+
+def test_simulation_grows_like_the_unstable_eigenvalue_and_film_is_written(tmp_path):
+    ae = tunnel_ffwt.tunnel_model(3, 1, 1, 4, 3)
+    over = dict(U_inf=22.0, Aoa=np.radians(8))
+    X = ae.equilibrium(**over)
+    lam, vec = np.linalg.eig(ae.jacobian(X, **over))
+    i = np.argmax(np.where(lam.imag > 1, lam.real, -np.inf))
+    v = vec[:, i] / vec[ae.nz - 1, i]
+    t = np.linspace(0, 0.5, 26)
+    Y = ae.simulate(X + 1e-3 * v.real, t, rtol=1e-6, atol=1e-9, **over) - X[:, None]
+    exact = 1e-3 * (v[:, None] * np.exp(lam[i] * t)).real
+    assert np.abs(Y - exact)[: ae.nz].max() < 1e-5
+    from PIL import Image
+
+    film = Image.open(animate(ae, t, X[:, None] + Y, str(tmp_path / "film.gif"), fps=8, speed=1.0, dpi=30, **over))
+    assert film.n_frames == 5
+
+
 # ---------------------------------------------------------------------- tunnel model
 @pytest.fixture(scope="module")
 def tunnel():
@@ -246,11 +291,29 @@ def test_tunnel_model_flutter_points(tunnel):
     fd = (tunnel.rhs(X10 + h * e, U_inf=10.0, Aoa=np.radians(5)) - tunnel.rhs(X10 - h * e, U_inf=10.0, Aoa=np.radians(5))) / (2 * h)
     assert np.allclose(J @ e, fd, atol=1e-6 * np.abs(fd).max())
     U, om, _ = tunnel.hopf("U_inf", 15.0, 22.0, X10, Aoa=np.radians(5))
-    assert np.isclose(U, 20.12, atol=0.02) and np.isclose(om / (2 * np.pi), 2.25, atol=0.01)
-    U, om, X = tunnel.hopf("U_inf", 28.0, 36.0, X10, Aoa=np.radians(5))
-    assert np.isclose(U, 32.70, atol=0.02) and np.isclose(om / (2 * np.pi), 11.59, atol=0.02)
-    lam = [np.linalg.eigvals(tunnel.jacobian(tunnel.equilibrium(X, U_inf=u, Aoa=np.radians(5)), U_inf=u, Aoa=np.radians(5))).real.max() for u in (28.0, 42.0)]
-    assert max(lam) < 0  # stable between and beyond the windows
+    assert np.isclose(U, 19.18, atol=0.01) and np.isclose(om / (2 * np.pi), 2.22, atol=0.01)
+    assert abs(U - 19.7) < 1.0  # boundary of the paper's model (Fig. 12a)
+    X = X10
+    for U, f in ((31.715, 11.5), (33.159, 3.0), (36.479, 11.0)):  # the other three Hopf points of COCO
+        X = tunnel.equilibrium(X, U_inf=U, Aoa=np.radians(5))
+        lam = np.linalg.eigvals(tunnel.jacobian(X, U_inf=U, Aoa=np.radians(5)))
+        lam = lam[np.abs(lam.imag / (2 * np.pi) - f) < 0.2]
+        assert np.abs(lam.real).min() < 1e-3
+
+
+def test_static_divergence_of_the_forward_swept_tunnel_model(tunnel):
+    """A real eigenvalue passes zero where COCO finds the branch point; beyond it the wing rests in a bent equilibrium."""
+    over = dict(Aoa=0.0, Sweep_w=np.radians(20), Sweep_f=np.radians(20))
+
+    def real(U):
+        lam = np.linalg.eigvals(tunnel.jacobian(tunnel.equilibrium(U_inf=U, **over), U_inf=U, **over))
+        return lam[np.abs(lam.imag) < 1e-6].real.max()
+
+    assert real(32.54) < 0 < real(32.55)
+
+
+def test_tunnel_model_scaling(tunnel):
+    J = tunnel.jacobian(tunnel.equilibrium(U_inf=10.0, Aoa=np.radians(5)), U_inf=10.0, Aoa=np.radians(5))
     T = tunnel.scaling()
     assert np.linalg.norm(np.linalg.solve(T, J @ T)) < 0.05 * np.linalg.norm(J)
 
@@ -268,13 +331,17 @@ def test_generated_aeroelastic_class_matches_python(tmp_path):
     np.savetxt(tmp_path / "X.csv", X, delimiter=",", fmt="%.17g")
     np.savetxt(tmp_path / "q.csv", q, delimiter=",", fmt="%.17g")
     np.savetxt(tmp_path / "R.csv", ae.rhs(X, U_inf=q[0], Sweep_w=q[1], Sweep_f=q[1]), delimiter=",", fmt="%.17g")
+    m = ae.mesh(X)
+    np.savetxt(tmp_path / "E.csv", np.concatenate([m[k].transpose(0, 2, 1).ravel() for k in ("LE", "TE", "EA", "QC")]), fmt="%.17g")
     np.savetxt(tmp_path / "J.csv", np.hstack([ae.jacobian(X[:, i], **over[i]) for i in range(3)]), delimiter=",", fmt="%.17g")
     (tmp_path / "check.m").write_text("""
 p = AE_CHECK(); X = readmatrix('X.csv'); q = readmatrix('q.csv'); R = readmatrix('R.csv'); J = reshape(readmatrix('J.csv'),25,25,3);
 n = {'U_inf',{'Sweep_w','Sweep_f'}}; r = get_dXdt(p,X,n,q); j = get_dFdX(p,X,n,q); d = get_dFdP(p,X,n,q); h = [1e-5;0];
 e = (get_dXdt(p,X,n,q+h)-get_dXdt(p,X,n,q-h))/2e-5; fid = fopen('result.txt','w');
-fprintf(fid,'%.3e %.3e %.3e',max(abs(r-R),[],'all')/max(abs(R),[],'all'),max(abs(j-J),[],'all')/max(abs(J),[],'all'),max(abs(squeeze(d(:,1,:))-e),[],'all')/max(abs(e),[],'all')); fclose(fid);
+[LE,TE,EA,QC] = get_mesh(p,X); g = max(abs([LE(:);TE(:);EA(:);QC(:)] - readmatrix('E.csv')));
+animate(p,[0 0.1 0.2],X,'film.gif',1,'test'); g = g + (numel(imfinfo('film.gif')) ~= 4);
+fprintf(fid,'%.3e %.3e %.3e %.3e',g,max(abs(r-R),[],'all')/max(abs(R),[],'all'),max(abs(j-J),[],'all')/max(abs(J),[],'all'),max(abs(squeeze(d(:,1,:))-e),[],'all')/max(abs(e),[],'all')); fclose(fid);
 """)
     subprocess.run([find_matlab(), "-batch", "check"], cwd=tmp_path, check=True, capture_output=True, timeout=600)
     err = [float(a) for a in (tmp_path / "result.txt").read_text().split()]
-    assert err[0] < 1e-12 and err[1] < 1e-12 and err[2] < 1e-7, err
+    assert err[0] < 1e-12 and err[1] < 1e-12 and err[2] < 1e-12 and err[3] < 1e-7, err

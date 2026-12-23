@@ -12,6 +12,9 @@ function out = coco_ffwt(steps, coco_dir)
 %            parallel MATLAB sessions)
 %   'plot'   figures in the folder results
 %   'check'  time integration back to the most stable limit cycle of every branch (5 min each; 'check_1', ... for one)
+%   'div'    static divergence of the wing swept 20 deg forward, at zero angle of attack: real eigenvalue through zero (branch point),
+%            the deflected equilibria that start there, and the divergence speed against the sweep
+%   'gif'    films of the computed limit cycles, one per branch, in the folder results
 %   'motion' time integration started from an unstable limit cycle at the highest airspeed below 42 m/s: what replaces it
 %
 % The model is X' = F(X) with X = [beam coordinates; fold angle; their rates; aerodynamic states]: minimal states, hence no structural
@@ -74,6 +77,8 @@ for kind = {'check','motion'}
 		check_cycles(fun,T,s.fold,one,kind{1});
 	end
 end
+if any(strcmp(steps,'div')), out = divergence(fun,pnames,T,s,p); end
+if any(strcmp(steps,'gif')), film_cycles(fun,T,s.fold,p,names); end
 if any(strcmp(steps,'plot')), out = plot_results(aoa,s.fold,p,T,fun); end
 end
 
@@ -126,6 +131,72 @@ for i = branches
 		tk = t(k);  save(fullfile('results',[name '_motion.mat']),'tk','th');
 	end
 end
+end
+
+function film_cycles(fun,T,fold,p,names)
+%FILM_CYCLES The stable cycle with the largest fold range of every branch (the largest one below 42 m/s if none is stable)
+if ~isfolder('results'), mkdir('results'); end
+for i = 1:9
+	name = sprintf('lco_%d',i);
+	if ~isfolder(fullfile('data',name)), continue, end
+	bd = coco_bd_read(name);  best = [];  score = -Inf;
+	for lab = sort([bd{2:end,strcmp(bd(1,:),'LAB')}])
+		sol = po_read_solution('',name,lab);  mu = floquet(fun{2},sol);
+		a = max(T(fold,:)*sol.xbp') - min(T(fold,:)*sol.xbp');  stable = a > 0.03 && max(abs(mu(2:end))) < 1+1e-4;
+		if a + 100*stable - 1000*(sol.p(1) > 42) > score, score = a + 100*stable - 1000*(sol.p(1) > 42);  best = sol;  word = {'unstable','stable'};  word = word{1+stable}; end
+	end
+	speed = best.T/2;                                     % one period in two seconds
+	animate(set_parameters(p,names,best.p),best.tbp,T*best.xbp',fullfile('results',[name '.gif']),speed, ...
+		sprintf('Limit cycle (%s), %.1f m/s, %.2f Hz, %.0f x slower',word,best.p(1),1/best.T,1/speed));
+	fprintf('results/%s.gif: %s cycle at %.2f m/s, %.2f Hz\n',name,word,best.p(1),1/best.T);
+end
+end
+
+function out = divergence(fun,pnames,T,s,p)
+%DIVERGENCE Static instability at zero angle of attack
+% The wing is symmetric about its plane there: the straight equilibrium exists at every airspeed and loses stability in a branch point
+% (pitchfork).  In two parameters the point is a fold (J*v = 0) with the additional condition that the wing stays straight, which holds
+% the angle of attack at zero.
+q = [s.U0; 0; deg2rad(20)];
+x0 = equilibrium(fun,zeros(size(T,1),1),q);
+set_ = @(prob,h) coco_set(prob,'cont','h_max',h,'h0',0.2,'PtMX',150,'NPR',20,'NAdapt',0);
+prob = ode_isol2ep(set_(coco_prob(),2),'',fun{:},x0,pnames,q);
+bd = coco(prob,'div_ep',[],1,{'U','aoa'},[8 45]);
+lab = coco_bd_labs(bd,'BP');  lab = lab(1);
+prob = coco_set(set_(coco_prob(),1),'cont','PtMX',[0 150]);        % one half of the pitchfork, the other one is its mirror image
+prob = ode_ep2ep(coco_set(prob,'cont','branch','switch'),'','div_ep',lab);
+bd2 = coco(prob,'div_bent',[],1,{'U','aoa'},[8 45]);
+prob = ode_SN2SN(set_(coco_prob(),2),'','div_ep',max(coco_bd_labs(bd,'SN')));
+[data,uidx] = coco_get_func_data(prob,'ep','data','uidx');
+prob = coco_add_func(prob,'straight',@(prob,data,u) deal(data,T(s.fold,:)*u),[],'inactive','fold','uidx',uidx(data.ep_eqn.x_idx));
+bd3 = coco(prob,'div_sweep',[],1,{'U','sweep','aoa'},{[8 45],deg2rad([-10 40])});
+% eigenvalues of the straight wing: real ones and pairs
+U = 8:0.25:45;  re = nan(size(U));  im = re;  x = x0;
+for i = 1:numel(U)
+	q(1) = U(i);  x = equilibrium(fun,x,q);
+	la = eig(fun{2}(x,q));  r = abs(imag(la)) < 1e-6;  re(i) = max(real(la(r)));  im(i) = max(real(la(~r)));
+end
+out = struct('U',U,'real_part',re,'pair_part',im,'U_div',coco_bd_val(bd,lab,'U'),'U_bent',coco_bd_col(bd2,'U'), ...
+	'fold_bent',rad2deg(T(s.fold,:)*coco_bd_col(bd2,'x')),'U_sweep',coco_bd_col(bd3,'U'),'sweep',rad2deg(coco_bd_col(bd3,'sweep')), ...
+	'aoa',coco_bd_col(bd3,'aoa'),'unstable_bent',coco_bd_col(bd2,'ep.test.USTAB'));
+fprintf('divergence at %.3f m/s for 20 deg forward sweep; |aoa| on the divergence curve below %.1e rad\n',out.U_div,max(abs(out.aoa)));
+blue = [37 125 224]/255;  orange = [244 114 48]/255;
+f = figure('Visible','off','Position',[100 100 1200 380]);  tiledlayout(1,3,'TileSpacing','compact');
+nexttile; hold on; grid on
+h = plot(out.U,out.real_part,'-','Color',blue,'LineWidth',1.8);  h(2) = plot(out.U,out.pair_part,'-','Color',orange,'LineWidth',1.8);
+yline(0,'k-');  ylim([-6 6]);  legend(h,{'largest real eigenvalue','least damped oscillation'},'Location','northwest')
+xlabel('airspeed [m/s]'); ylabel('growth rate [1/s]'); title('Straight wing, 20 deg forward sweep')
+nexttile; hold on; grid on
+u = out.unstable_bent > 0;  u(1) = u(2);                                        % the branch point itself has a zero eigenvalue
+y = out.fold_bent;  y(u) = NaN;  plot(out.U_bent,out.fold_bent,':','Color',blue,'LineWidth',1.2)
+plot(out.U_bent,y,'-','Color',blue,'LineWidth',1.8);  plot(U,0*U,'k:','LineWidth',1.2);  y = 0*U;  y(max(re,im) > 0) = NaN;  plot(U,y,'k-','LineWidth',1.6)
+plot(out.U_div,0,'ko','MarkerFaceColor','w');  xlabel('airspeed [m/s]'); ylabel('fold angle [deg]'); title('Equilibria (dotted: unstable, o: branch point)')
+nexttile; hold on; grid on
+plot(out.sweep,out.U_sweep,'-','Color',blue,'LineWidth',1.8);  plot(20,out.U_div,'ko','MarkerFaceColor','w')
+xlabel('sweep of wing and wingtip [deg], + forward'); ylabel('divergence speed [m/s]'); title('Divergence speed')
+if ~isfolder('results'), mkdir('results'); end
+exportgraphics(f,fullfile('results','coco_divergence.png'),'Resolution',160);  close(f)
+save(fullfile('results','coco_divergence.mat'),'out')
 end
 
 function la = hopf_eigenvalue(J,hb)

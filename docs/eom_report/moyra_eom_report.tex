@@ -11,6 +11,7 @@
 \usepackage{enumitem}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning,calc,fit}
+\usepackage[most]{tcolorbox}
 \usepackage[hidelinks,pdfauthor={},pdftitle={MOYRA equations of motion report}]{hyperref}
 
 \setlist{itemsep=2pt,topsep=4pt}
@@ -32,6 +33,11 @@
 \emergencystretch=3em
 \newcommand{\MM}{\mathbb{M}}
 \newcommand{\todo}[1]{\textcolor{red}{[#1]}}
+% Text that says what the code does: Excel green, 15 % opacity
+\definecolor{excelgreen}{HTML}{217346}
+\newtcolorbox{incode}{enhanced,breakable,frame hidden,sharp corners,colback=excelgreen,opacityback=0.15,coltext=black,
+  borderline west={2.5pt}{0pt}{excelgreen},left=7pt,right=4pt,top=3pt,bottom=3pt,boxsep=1pt,before skip=7pt plus 2pt,after skip=7pt plus 2pt,
+  before upper={\setlength{\parskip}{4pt}}}
 \newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
 
 \title{\textbf{MOYRA equations of motion\\ for geometrically nonlinear flexible multibody systems}\\[4pt]
@@ -752,9 +758,11 @@ flared sprung hinge + rigid tip on a floating wing with clamp joint vs the clamp
 
 \section{Closed-form symbolic equations with Udwadia--Kalaba joints}
 \label{sec:symbolic}
+\begin{incode}
 \code{moyra/multibody/symbolic.py} generates the equations of beams, rigid bodies and joints as explicit expressions in the states and
 in named parameters, in the variables of the SciTech 2027 paper (equation numbers ``P\,$n$'' below refer to it).  It replaces the numeric
 assembly of Section~\ref{sec:status} for code export and continuation; the numeric engine remains as the independent reference.
+\end{incode}
 
 \subsection{States and constrained system}
 Body $i$ has the coordinates $x_i=(r,\phi,q)$ and velocity states $v_i=(\dot r,\omega,\dot q)$: root position, rotation vector and beam
@@ -879,11 +887,13 @@ hinge misaligned for all time; this also applies to continuation in a geometric 
 \end{itemize}
 
 \subsection{Generated code}
+\begin{incode}
 Expressions are kept as a sequence of named intermediates and can be expanded to a \code{SymbolicModel} for small beams.  With
 $4+2+2$ shape functions and $N=12$ the model (28 states, 5 joint rows) has 2698 intermediates and is generated in about 2\,s; one evaluation of all matrices takes
 0.5\,ms in Python and one \code{get\_dUdt} call about 1\,ms in MATLAB.  The MATLAB class contains \code{get\_system}, \code{get\_dUdt} (state derivative for
 \code{ode15s}, optional external generalised force), the single matrices, energies, fold angle, tip kinematics and the generalised force of a wrench on the wingtip.
 \code{Examples/beam\_uk\_FFWT\_symbolic\_set.ipynb} shows the workflow.
+\end{incode}
 
 \subsection{Verification}
 \begin{center}\small
@@ -941,7 +951,10 @@ so that $v=v(z,\dot z)$ satisfies $Av=0$ identically.  $M,f,Q,A,b$ are the same 
 can be continued like all others.  Trajectories agree with the constrained system to $10^{-9}$.
 
 \subsection{Unsteady lifting line}
-\code{moyra/multibody/aero.py} implements section V of the paper.  Strip $j$ has the chord $c=2b$ along the flow in the undeformed planform, the width
+\begin{incode}
+\code{moyra/multibody/aero.py} implements section V of the paper.
+\end{incode}
+Strip $j$ has the chord $c=2b$ along the flow in the undeformed planform, the width
 $\Delta s$ and the frame $e_x$ (chord), $e_z$ (normal), $e_y=e_z\times e_x$ carried by the deformed section.  With the flow relative to the $\tfrac34$ chord
 $V=U u-\dot p_{3/4}$, $v_x=V\cdot e_x$, $v_z=V\cdot e_z$ and $\beta^2=1-|V|^2/a_\infty^2$,
 \begin{align}
@@ -1011,11 +1024,13 @@ time integration from a small disturbance vs $e^{\lambda t}$ of the unstable mod
 \end{center}
 
 \subsection{Pictures and films}
+\begin{incode}
 \code{moyra/multibody/visual.py}: \code{plot(ae, X)} draws one state, \code{animate(ae, t, X, "film.gif")} a motion: beam axis, strips coloured by the effective angle of attack
 (or lift), hinge line, trailing filaments, undeformed outline, and the histories of fold angle and tip displacement.  The picture is upright with respect to
 gravity.  \code{ae.simulate} integrates in time with an implicit Runge--Kutta method; multistep methods (BDF) needed 949 instead of 26
 steps per second at the same tolerance, because they are unstable for lightly damped fast modes.  The generated MATLAB class has \code{get\_mesh(p,X)} and \code{animate(p,t,X,file)}, e.g.\ for periodic orbits of COCO.
 \code{Examples/coco\_ffwt/animate\_ffwt.py} makes films of the tunnel wing from the disturbed equilibrium (Figure~\ref{fig:film}).
+\end{incode}
 
 \begin{figure}[ht]
 \centering\includegraphics[width=\linewidth]{wing_film.png}
@@ -1026,7 +1041,10 @@ moves to a bent equilibrium without oscillating.}
 
 \subsection{Case: wind-tunnel wing with flared folding wingtip}
 \label{sec:tunnel}
-\code{Examples/coco\_ffwt} contains the model of section VII of the paper and its continuation with COCO~(release 28 January 2025).  The model hangs vertically in the tunnel
+\begin{incode}
+\code{Examples/coco\_ffwt} contains the model of section VII of the paper and its continuation with COCO~(release 28 January 2025).
+\end{incode}
+The model hangs vertically in the tunnel
 (gravity along the span; confirmed).  Sources of the data:
 \begin{itemize}
 \item \emph{Paper, Table 2}: planform, sweep, hinge, flare, spar; total mass 1.728\,kg and ballast 0.300\,kg of the inner wing; wingtip 0.233\,kg with 0.060\,kg ballast and its
@@ -1094,8 +1112,11 @@ Check: from a state with $5\,\%$ changed amplitude, time integration returns to 
 
 \subsection{Sensitivity to the number of strips}
 \label{sec:strips}
+\begin{incode}
 \code{Examples/coco\_ffwt/strip\_study.py} repeats the calculation at $5^\circ$ with 16, 32, 44 and 64 strips (Figure~\ref{fig:strips}).  Growth rates are eigenvalues about the equilibrium.  Limit cycles are periodic solutions of the implicit midpoint rule with 120 steps per period,
-found with Newton's method from the COCO cycles; stable and unstable cycles are found alike.  With 16 strips they reproduce COCO: fold angles $-9.45\dots35.95^\circ$ instead of $-9.44\dots35.94^\circ$ at 24.25\,m/s, largest multiplier 0.7633 instead of 0.7632.
+found with Newton's method from the COCO cycles; stable and unstable cycles are found alike.
+\end{incode}
+With 16 strips they reproduce COCO: fold angles $-9.45\dots35.95^\circ$ instead of $-9.44\dots35.94^\circ$ at 24.25\,m/s, largest multiplier 0.7633 instead of 0.7632.
 \begin{center}\small
 \begin{tabular}{@{}lrrrr@{}}
 \toprule
@@ -1131,8 +1152,10 @@ divergence, i.e.\ $\det J=0$.  Three situations occur:
 \item with an angle of attack the pitchfork unfolds: the deflection grows rapidly but smoothly near the divergence speed, and there need not be any bifurcation;
 \item folds (saddle-node points) mark jumps between equilibria.
 \end{itemize}
+\begin{incode}
 Step \code{'div'} of \code{coco\_ffwt.m} shows this for the tunnel wing swept forward.  Along the divergence curve the pitchfork is computed as a fold ($F=0$, $Jv=0$, $|v|=1$) with the additional
 condition that the wing stays straight; three free parameters (airspeed, sweep, angle of attack) then give a curve, on which the angle of attack stays zero.
+\end{incode}
 
 At $20^\circ$ forward sweep (Figure~\ref{fig:div}) the straight wing is stable up to 31.56\,m/s and diverges there.  The bent equilibrium is stable up to about 35\,m/s; beyond,
 it flutters in parts of the range.  Divergence speeds of COCO and of an independent bisection in Python agree in all printed digits; the wingtip locked in line with the wing for comparison:
@@ -1156,8 +1179,10 @@ The floating wingtip raises the divergence speed by 20 to 27\,\%.  At the $8^\ci
 
 \subsection{Lifting line against doublet lattice}
 \label{sec:dlm}
+\begin{incode}
 \code{Examples/coco\_ffwt/dlm\_ffwt.m} replaces the lifting line by the doublet-lattice method of \code{tangle} (its kernel agrees with MSC Nastran to $10^{-8}$).  Beam, joints and masses stay the same.  The
 interface is the pair of strip loads, normal force and moment about the beam axis, as a function of incidence and pitch rate of the strips, $(F,M)=T(ik)\,(\alpha,\dot\alpha b/v)$.
+\end{incode}
 
 \emph{Geometric nonlinearity.}
 \begin{enumerate}

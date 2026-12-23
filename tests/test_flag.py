@@ -285,7 +285,10 @@ def test_beam_with_one_coordinate():
 
 
 def test_hanging_cantilever_against_nbs_and_the_elastica():
-    """Example 1 of the tutorial of the NBS toolbox (Howcroft), and the elastica integrated from the clamp by shooting."""
+    """Example 1 of the tutorial of the NBS toolbox (Howcroft): the elastica, integrated from the clamp by shooting, and the numbers of NBS.
+
+    NBS solves the same equations with other sums.  With its sums the equations give its printed result to the last digit; NBS itself, run
+    with 201, 401 and 801 points and extrapolated to step zero, gives the result of moyra."""
     from scipy.integrate import solve_ivp
     from scipy.optimize import brentq
 
@@ -294,8 +297,34 @@ def test_hanging_cantilever_against_nbs_and_the_elastica():
     b = EulerChebyshevBeam(L, mu, (rho * Ix, rho * (Ix + Iz), rho * Iz), E * Ix, Gs * J, E * Iz, n_theta=8, n_psi=2, n_phi=2, n_s=24, n_g=16)
     q = b.solve_static(lambda q: b.gravity_force(q, np.array([0, 0, -g])))
     tip = b.tip(q[0] if isinstance(q, tuple) else q)[0]
-    assert np.linalg.norm(tip - [0, 3.782617413135147, -1.215085207173666]) < 1e-4  # printed in the tutorial
     f = lambda s, y: [y[1], mu * g * (L - s) * np.cos(y[0]) / (E * Ix), np.cos(y[0]), np.sin(y[0])]
     end = lambda k: solve_ivp(f, (0, L), [0, k, 0, 0], "DOP853", rtol=1e-12, atol=1e-13).y[:, -1]
     y = end(brentq(lambda k: end(k)[1], -5, 0, xtol=1e-14))
     assert np.allclose(tip, [0, y[2], y[3]], atol=1e-8)
+
+    from moyra.beam.shapes import shape_set
+
+    def with_nbs_rules(points, simpson_position=False):
+        s = np.linspace(0, L, points)
+        h, (B, dB) = s[1], shape_set(8, s, L)
+        w = h / 3 * np.r_[1, np.tile([4, 2], points // 2)[:-1], 1]  # elastic energy: Simpson
+        mass = mu * h * np.r_[0.5, np.ones(points - 2), 0.5]  # trapezoid
+
+        def position(y):
+            step, a, m, b = np.zeros(y.shape[:-1] + (points - 1,)), y[..., :-2:2], y[..., 1:-1:2], y[..., 2::2]
+            step[..., ::2], step[..., 1::2] = ((5 * a + 8 * m - b) / 12, (-a + 8 * m + 5 * b) / 12) if simpson_position else (m, m)
+            return h * np.concatenate([np.zeros_like(y[..., :1]), np.cumsum(step, -1)], -1)
+
+        q = np.zeros(8)
+        for _ in range(40):
+            th = q @ B
+            r = E * Ix * (dB * (q @ dB)) @ w + g * position(np.cos(th) * B) @ mass
+            K = E * Ix * (dB * w) @ dB.T - g * position(np.sin(th) * B[:, None] * B[None]) @ mass
+            q = q - np.linalg.solve(K, r)
+        return np.array([position(np.cos(q @ B))[-1], position(np.sin(q @ B))[-1]])
+
+    assert np.allclose(with_nbs_rules(201), [3.782617413135147, -1.215085207173666], rtol=0, atol=5e-14)  # printed in the tutorial
+    assert np.allclose(with_nbs_rules(201, True), [3.782632597653869, -1.215018084949550], rtol=0, atol=5e-14)  # NBS with Simpson for the position
+    nbs = np.array([[3.782617413135147, -1.215085207173664], [3.782631274161410, -1.215028547403401], [3.782634739052825, -1.215014385038821]])
+    first = (4 * nbs[1:] - nbs[:-1]) / 3
+    assert np.allclose((16 * first[1] - first[0]) / 15, tip[1:], rtol=0, atol=2e-10)

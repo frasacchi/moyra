@@ -22,7 +22,9 @@ arm: a frame of four \emph{flexible} legs, once with spherical joints at its fou
 
 \paragraph{How to use it.}  Read one lesson, close it, and derive the result named under ``Close the book'' on an empty page.  Go on only when it works.  The same
 pendulum returns in several lessons, so that you can see what each method changes and what it does not.  Solutions of the exercises are in Section~\ref{sec:guide-solutions}.
-The formulas and hand calculations of this section are checked by \code{tests/test\_flag.py}.
+\begin{incode}
+Green background: what the code does.  The formulas and hand calculations of this section are checked by \code{tests/test\_flag.py}.
+\end{incode}
 
 \paragraph{Books.}  Square brackets refer to the books, \S\ marks a section, all other numbers are equations: \textbf{W} Woernle \cite{Woernle}, \textbf{S} Shabana, third edition \cite{Shabana3}, \textbf{C} Chaudhary, Saha and Gupta
 \cite{Chaudhary2}, \textbf{B} Billingsley \cite{Billingsley}.  The 2009 edition of C \cite{Chaudhary1} treats bodies as sets of point masses in a chapter of its own (ch.~4, ``Equimomental Systems''); read it with Lesson~9.
@@ -142,8 +144,10 @@ The factor 2 has two sources: $\omega\times\rho$ contains the changing $\rho$, a
 
 \paragraph{In body components.}  It is convenient to store $v_0$ in body components, since the body does not know where space is.  Then $a_0=\dot v_0+\omega\times v_0$, by \eqref{eq:g-transport} again.
 
-\paragraph{Coordinates of a rotation.}  Three angles suffice, but every choice of three has a singular position.  Four Euler parameters $p$ with $|p|=1$ have none \Wo{\S3.7}.  Bodies in \code{moyra} use Euler parameters for the frame of a
-body and angles for the small number of rotations inside a beam.
+\paragraph{Coordinates of a rotation.}  Three angles suffice, but every choice of three has a singular position.  Four Euler parameters $p$ with $|p|=1$ have none \Wo{\S3.7}.
+\begin{incode}
+\textbf{In the code.}\ Bodies in \code{moyra} use Euler parameters for the frame of a body and angles for the small number of rotations inside a beam.
+\end{incode}
 
 \begin{yourturn}Starting from $RR\T=1$ only, derive \eqref{eq:g-omega}, \eqref{eq:g-transport} and \eqref{eq:g-acc}.  Name each term of \eqref{eq:g-acc} for a child who walks outwards on a roundabout that is speeding up.
 \end{yourturn}
@@ -247,7 +251,10 @@ The starting point is always the same: $Ma=f+G\T\lambda$ and $Ga=b$.
 \begin{equation}
 J\T MJ\,\ddot q=J\T(f-M\bar a). \label{eq:g-B}
 \end{equation}
-For rigid bodies in a chain $J$ is a product of simple matrices, one that passes velocities from body to body and one with the joint axes \Ch{2.15}.  That is Chaudhary and Saha's method, and the \code{minimal=True} option of \code{moyra}.
+For rigid bodies in a chain $J$ is a product of simple matrices, one that passes velocities from body to body and one with the joint axes \Ch{2.15}.  That is Chaudhary and Saha's method.
+\begin{incode}
+\textbf{In the code.}\ Option \code{minimal=True} of \code{moyra}.
+\end{incode}
 
 \paragraph{Road C, energy (Lagrange's second kind).}  Road B in terms of $T=\frac12v\T Mv$.  Two identities do the work, both from $v=J(q)\dot q$:
 \begin{equation*}
@@ -268,7 +275,10 @@ Substitute $y=M^{1/2}(a-a_f)$: find the shortest $y$ with $(GM^{-1/2})\,y=b-Ga_f
 \begin{equation}
 a=a_f+M^{-1/2}\,\big(GM^{-1/2}\big)^+\,(b-Ga_f). \label{eq:g-UK}
 \end{equation}
-This is the equation of Udwadia and Kalaba \cite{UK92}.  It contains no multipliers and stays valid if constraints are redundant.  \code{moyra} uses a Cholesky factor $M=U\T U$ instead of $M^{1/2}$ (Section~\ref{sec:symbolic}).
+This is the equation of Udwadia and Kalaba \cite{UK92}.  It contains no multipliers and stays valid if constraints are redundant.
+\begin{incode}
+\textbf{In the code.}\ \code{moyra} uses a Cholesky factor $M=U\T U$ instead of $M^{1/2}$ (Section~\ref{sec:symbolic}).
+\end{incode}
 
 \paragraph{Pendulum, four times.}
 \begin{center}\small
@@ -376,8 +386,11 @@ in place of $t$: $\tilde\kappa=E\T\,\dd E/\dd s$, which gives
 \begin{equation}
 \kappa=(\theta',\ -\psi'\sin\theta,\ -\psi'\cos\theta),\qquad U=\tfrac12\int_0^LEI\,\big(\theta'^2+\psi'^2\cos^2\theta\big)\,\dd s \label{eq:g-U}
 \end{equation}
-for a round rod, whose twist $\kappa_y$ is free in this example.  With \eqref{eq:g-axis} and \eqref{eq:g-U} all terms of \eqref{eq:g-FFR} are integrals over $s$, evaluated with Gauss points.  This is \code{EulerChebyshevBeam} with
-\code{FloatingBeamBody}.  The next lesson derives the general case with twist and rotary inertia step by step.  The wing of Section~\ref{sec:symbolic} adds offsets of the centre of mass; nothing else is new there.
+for a round rod, whose twist $\kappa_y$ is free in this example.  With \eqref{eq:g-axis} and \eqref{eq:g-U} all terms of \eqref{eq:g-FFR} are integrals over $s$, evaluated with Gauss points.
+\begin{incode}
+\textbf{In the code.}\ \code{EulerChebyshevBeam} is the beam, \code{FloatingBeamBody} the beam with its moving frame.
+\end{incode}
+The next lesson derives the general case with twist and rotary inertia step by step.  The wing of Section~\ref{sec:symbolic} adds offsets of the centre of mass; nothing else is new there.
 
 \begin{yourturn}Derive \eqref{eq:g-FFR} from \eqref{eq:g-jourdain}, and $\kappa$ in \eqref{eq:g-U} from $E$.  \emph{Exercise 6:} linearise \eqref{eq:g-U} for bending in one plane, use $w\approx\int\psi\,\dd s$ and find the lowest frequency of a leg between
 two spherical joints at rest.
@@ -472,7 +485,10 @@ Gauss points $x_j$ with weights $w_j$ on $[-1,1]$ replace them by short sums, ex
 \begin{equation}
 \rho(s_i)=\frac{s_i}2\sum_jw_j\,e_y\big(B(s_{ij})\,q\big),\quad s_{ij}=\tfrac{s_i}2(1+x_j);\qquad M=\frac L2\sum_iw_i\big(\mu J_t\T J_t+J_r\T\Theta J_r\big)_{s_i},\ \dots \label{eq:b-gauss}
 \end{equation}
-The result is a finite list of sines, cosines, products and sums: a closed-form function of $q$ and $\nu$.  \code{EulerChebyshevBeam} evaluates it; \code{SymbolicBeam} (Section~\ref{sec:symbolic}) writes it out as formulas and exports them to MATLAB.
+The result is a finite list of sines, cosines, products and sums: a closed-form function of $q$ and $\nu$.
+\begin{incode}
+\textbf{In the code.}\ \code{EulerChebyshevBeam} evaluates these sums; \code{SymbolicBeam} (Section~\ref{sec:symbolic}) writes them out as formulas and exports them to MATLAB.
+\end{incode}
 
 \paragraph{The beam you can solve by hand.}  One coordinate, planar, clamped: $\psi=q\,s/L$.  The curvature $q/L$ is constant, the beam is an arc of a circle (Figure~\ref{fig:arcs}):
 \begin{equation*}
@@ -508,22 +524,41 @@ $M_e$ is a moment at the end.  Two checks:
 \label{fig:arcs}
 \end{figure}
 
-\paragraph{Check against an independent code.}  The toolbox NBS (``nonlinear beam shapes'') of C.~Howcroft uses the same angles and shape functions.  Its tutorial (\code{Documented\_Examples\_update.pdf} in the folder \code{docs} of the repository) explains how to run it, with a
-cantilever as first example: $L=4$\,m, $EI_x=1058$\,N\,m$^2$, $\mu=4.43$\,kg/m, hanging under its own weight.  The mathematics is in the papers \cite{Howcroft2018,Howcroft2019}; read the first one after this lesson.
-\begin{center}\small
-\begin{tabular}{@{}lrr@{}}
+\paragraph{Check against an independent code: exact agreement.}  The toolbox NBS (``nonlinear beam shapes'') of C.~Howcroft uses the same angles and shape functions.  Its tutorial (\code{Documented\_Examples\_update.pdf} in the folder \code{docs} of the repository) explains how to run
+it, with a cantilever as first example: $L=4$\,m, $EI_x=1058$\,N\,m$^2$, $\mu=4.43$\,kg/m, hanging under its own weight.  The mathematics is in the papers \cite{Howcroft2018,Howcroft2019}; read the first one after this lesson.  At rest and in one plane, \eqref{eq:b-clamped} is
+\begin{equation}
+\int_0^LEI\,B'^{\,\mathsf T}\theta'\,\dd s+\mu g\int_0^L\Big(\int_0^sB\T\cos\theta\,\dd\bar s\Big)\dd s=0,\qquad \theta=Bq. \label{eq:b-hang}
+\end{equation}
+Both codes solve \emph{this} equation.  They differ only in how they add up the integrals.  With $m$ equal steps $h=L/m$ and $s_k=kh$, NBS uses three rules:
+\begin{align}
+\text{position (midpoint of double steps):}\quad&\rho_{2k+1}=\rho_{2k}+h\,e_y(s_{2k+1}),\quad \rho_{2k+2}=\rho_{2k}+2h\,e_y(s_{2k+1}),\notag\\
+\text{mass (trapezoid):}\quad&\mu h\,\big(\tfrac12,1,1,\dots,1,\tfrac12\big), \label{eq:b-nbsrules}\\
+\text{elastic energy (Simpson):}\quad&\tfrac h3\,(1,4,2,4,\dots,2,4,1).\notag
+\end{align}
+The first two have an error of the order $h^2$; the Gauss points of \eqref{eq:b-gauss} have none that can be seen.
+\begin{center}\footnotesize
+\begin{tabularx}{\linewidth}{@{}Xrrr@{}}
 \toprule
-position of the tip [m] & along & down\\
+position of the tip, 8 shapes & along [m] & down [m] & to elastica\\
 \midrule
-NBS, printed in the tutorial (8 shapes) & 3.78262 & 1.21509\\
-this lesson, 2 shapes & 3.78236 & 1.21536\\
-this lesson, 8 shapes & 3.782636 & 1.215010\\
-elastica $EI\,\theta''=\mu g\,(L-s)\cos\theta$, integrated numerically & 3.782636 & 1.215010\\
-linear beam theory & 4.00000 & 1.31361\\
+NBS as printed in the tutorial, $m=200$ & 3.782617413135147 & 1.215085207173666 & $7.8\cdot10^{-5}$\,m\\
+\eqref{eq:b-hang} with the rules \eqref{eq:b-nbsrules}, $m=200$ & 3.782617413135147 & 1.215085207173665 & $7.8\cdot10^{-5}$\,m\\
+\midrule
+NBS, $m=400$ & 3.782631274161 & 1.215028547403 & $1.9\cdot10^{-5}$\,m\\
+NBS, $m=800$ & 3.782634739053 & 1.215014385039 & $4.9\cdot10^{-6}$\,m\\
+NBS, extrapolated to $h=0$ & 3.782635893984 & 1.215009664480 & $6.0\cdot10^{-12}$\,m\\
+\eqref{eq:b-hang} with Gauss points (\code{moyra}) & 3.782635893983 & 1.215009664486 & $2.9\cdot10^{-13}$\,m\\
+elastica, integrated numerically & 3.782635893983 & 1.215009664486 & \\
+\midrule
+linear beam theory & 4.000000000000 & 1.313612900787 & $2.4\cdot10^{-1}$\,m\\
 \bottomrule
-\end{tabular}
+\end{tabularx}
 \end{center}
-The difference of 0.08\,mm to NBS is the error of its integration with equally spaced points.  Set up and solve the elastica yourself: it is \eqref{eq:b-clamped} for one plane, at rest, before the shape functions are inserted.
+Read the table in two steps.  \emph{Same sums, same number}: with the rules of NBS the equations of this lesson give its printed result to $10^{-15}$\,m, the last digit of the computer.  So the formulas are the same.  \emph{Finer sums, same limit}: halving $h$ divides the error of NBS by
+four, and for $h\to0$ it arrives at the value of \code{moyra} and of the elastica.  The $0.08$\,mm between the printed number and the exact solution are the price of the midpoint rule, not a difference between the theories.  (The extrapolation removes the terms with $h^2$ and $h^4$:
+$\rho_{(1)}=\frac13(4\rho_{h/2}-\rho_h)$, then $\frac1{15}(16\rho_{(1),h/2}-\rho_{(1),h})$.)
+
+Set up and solve the elastica $EI\,\theta''=\mu g\,(L-s)\cos\theta$, $\theta(0)=\theta'(L)=0$, yourself.  It is \eqref{eq:b-hang} before the shape functions are inserted, integrated once by parts.
 
 \paragraph{What is still approximate.}
 \begin{itemize}
@@ -636,8 +671,11 @@ g_k=\tfrac12(e\T e-h^2)=0,\qquad G_k=[\ \cdots\ -e\T\ \cdots\ e\T\ \cdots\ ],\qq
 
 \paragraph{Step 6: count.}  $N=1$ (rigid legs): $4\cdot3=12$ coordinates, 5 lengths, 7 degrees of freedom, as in Lesson~6 without the spins.  $N=8$: 96 coordinates, 33 lengths, 63 degrees of freedom.
 
-\paragraph{Step 7: program.}  The core of \code{Examples/flag/flag\_from\_scratch.py}; \code{a}, \code{b} are the node numbers at the ends of the segments, \code{Minv} is the inverse of $M$ without the row and column of O, the last node:
-{\small\begin{verbatim}
+\paragraph{Step 7: program.}
+\begin{incode}
+The core of \code{Examples/flag/flag\_from\_scratch.py}; \code{a}, \code{b} are the node numbers at the ends of the segments, \code{Minv} is the inverse of $M$ without the row and column of O, the last node:
+\begingroup\small
+\begin{verbatim}
 def accelerations(r, v):
     e, k = r[b] - r[a], np.arange(n)
     G = np.zeros((n, n, 3));  G[k, b] = e;  G[k, a] = -e    # segment, node, xyz
@@ -648,7 +686,9 @@ def accelerations(r, v):
     S   = np.einsum("kni,lni->kl", G, MiG)                  # G M^-1 G^T
     lam = np.linalg.solve(S, rhs - np.einsum("kni,ni->k", G, acc))
     return acc + np.einsum("k,kni->ni", lam, MiG), lam      # tension: -lam*h
-\end{verbatim}}
+\end{verbatim}
+\endgroup\vspace{-0.6\baselineskip}
+\end{incode}
 
 \paragraph{Step 8: check by hand.}  Release the flag with \emph{rigid} legs from rest.  Legs 2 and 4 are vertical, so $v_C=v_B$ and $v_D=v_A$, all vertical.  With \eqref{eq:g-me} the kinetic energy is
 \begin{equation*}
@@ -679,7 +719,10 @@ The angle $\varphi$ between the carried normal and the normal of the second corn
 V_t=\tfrac12\,\varphi^2\Big/\Big(\frac{L}{GJ}+\frac{h_1+h_2}{2EI}\Big). \label{eq:g-twist}
 \end{equation}
 \end{itemize}
-Then $M\ddot r+\partial V/\partial r=f+G\T\lambda$ with $V=\frac12r\T Kr+\sum V_c+\sum V_t$ replaces \eqref{eq:g-flag}.  The inertia of the thin rods against twist is neglected.  In the program the gradient of $V_c+V_t$ is computed with complex steps.
+Then $M\ddot r+\partial V/\partial r=f+G\T\lambda$ with $V=\frac12r\T Kr+\sum V_c+\sum V_t$ replaces \eqref{eq:g-flag}.  The inertia of the thin rods against twist is neglected.
+\begin{incode}
+\textbf{In the code.}\ The function \code{corner\_energy} contains $\sum V_c+\sum V_t$; its gradient is computed with complex steps.
+\end{incode}
 
 \begin{yourturn}Write down \eqref{eq:g-flag} and all matrices for $N=1$ from memory, then program them.  \emph{Exercise 7:} show that the rows of $G$ are dependent when arm and rigid flag hang straight down, and say what this means for $\lambda$.  \emph{Exercise 8:} repeat step~8 for a frame that is completely rigid (fixed corners, rigid legs).
 \end{yourturn}
@@ -703,9 +746,12 @@ The chain works because the legs are thin and round and the joints are at their 
 with $k=1\dots4$ and leg $5=$ leg 1.  That is $6+12=18$ or $6+24=30$ rows, as in Lesson~6.  Elastic coordinates take part through $J_t(L)$ and $J_r(L)$; that is all that flexibility changes in the joints \Sh{\S5.4}.  The right angle of a fixed corner appears nowhere:
 clamps on velocities keep whatever angle the system starts with.
 
-\paragraph{Solution.}  Put the mass matrices on a block diagonal, stack the rows into $G$ and apply road D, \eqref{eq:g-UK}.  In \code{moyra} (\code{Examples/flag/flag\_moyra.py}):
-{\small\begin{verbatim}
-arm    = RigidBody(M_arm, g)                                # 6 x 6 mass matrix about O
+\paragraph{Solution.}  Put the mass matrices on a block diagonal, stack the rows into $G$ and apply road D, \eqref{eq:g-UK}.
+\begin{incode}
+\textbf{In the code.}\ \code{Examples/flag/flag\_moyra.py}:
+\begingroup\small
+\begin{verbatim}
+arm    = RigidBody(M_arm, g)                                # mass matrix about O
 legs   = [FloatingBeamBody(beam(L), g) for L in (W, H, W, H)]
 joints = [Joint("spherical", GroundBody(), arm),
           Joint("spherical", arm, legs[0], {"r": [0, La, 0]}, {"at": "root"})]
@@ -713,7 +759,9 @@ corner = "spherical"                                        # or "clamp"
 joints += [Joint(corner, legs[k], legs[(k+1) % 4], {"at": "tip"}, {"at": "root"})
            for k in range(4)]
 flag   = MultibodySystem([arm, *legs], joints)              # flag.rhs(t, y)
-\end{verbatim}}
+\end{verbatim}
+\endgroup\vspace{-0.6\baselineskip}
+\end{incode}
 
 \paragraph{Results} (Figure~\ref{fig:flag}).  The two models share no code and no coordinates.  Largest distance between their corners during the first 0.1\,s, chain with 16 segments per leg:
 \begin{center}\small

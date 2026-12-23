@@ -9,11 +9,10 @@ import pathlib
 import subprocess
 import sys
 
-BOOKS = dict(W="978-3-662-67262-4*.pdf", S="Dynamics of multibody systems (Ahmed A. Shabana)*.pdf", C="Dynamics and Balancing of Multibody Systems - Application*.pdf")
+BOOKS = dict(W="978-3-662-67262-4*.pdf", C="Dynamics and Balancing of Multibody Systems - Application*.pdf")
 # name: book, page of the PDF, box in inches (left, top, right, bottom)
-FIGURES = dict(W4_2=("W", 125, (2.95, 6.3, 5.95, 8.5)), W3_3=("W", 65, (3.55, 0.8, 5.95, 3.0)), W5_9=("W", 178, (2.85, 0.8, 5.95, 3.45)),
-               W5_19=("W", 214, (0.65, 0.8, 5.8, 2.6)), W9_10=("W", 325, (3.6, 7.22, 5.95, 8.6)), W11_1=("W", 385, (0.65, 6.05, 5.95, 8.45)),
-               S1_10=("S", 23, (0.7, 5.8, 4.0, 8.75)), S1_13=("S", 28, (0.7, 0.65, 3.95, 2.1)), S5_1=("S", 203, (0.85, 0.7, 4.1, 3.5)),
+FIGURES = dict(W3_3=("W", 65, (3.55, 0.8, 5.95, 3.0)), W5_9=("W", 178, (2.85, 0.8, 5.95, 3.45)),
+               W5_19=("W", 214, (0.65, 0.8, 5.8, 2.6)),
                C3_3=("C", 75, (0.9, 0.68, 5.15, 2.5)))
 DPI = 250
 

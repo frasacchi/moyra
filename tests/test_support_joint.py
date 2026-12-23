@@ -171,6 +171,20 @@ def test_energy_balance_and_jacobian_of_the_free_aircraft(aircraft):
     assert np.allclose(J, D, atol=1e-5 * np.abs(J).max())
 
 
+def test_film_names_the_joint_coordinates(aircraft):
+    """Height in metres, angles of the support and folds in degrees; angles that stand still are left out."""
+    from moyra.multibody.visual import joint_traces
+
+    s = aircraft.system
+    X = np.zeros((aircraft.nX, 2))
+    for name, v in (("plunge", 0.5), ("pitch", 0.1), ("R", 0.2), ("L", 0.3)):
+        X[s.index(name), 1] = v
+    traces = {label: y[:, 1] for label, _, y in joint_traces(s, np.array([0.0, 1.0]), X)}
+    assert set(traces) == {"height [m]", "pitch [deg]", "fold angle [deg]"}
+    assert np.allclose(traces["height [m]"], 0.5) and np.allclose(traces["pitch [deg]"], np.degrees(0.1))
+    assert np.allclose(sorted(traces["fold angle [deg]"]), np.degrees([0.2, 0.3]))
+
+
 def test_errors_are_reported():
     b = SymbolicRigidBody("b")
     with pytest.raises(ValueError):

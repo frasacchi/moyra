@@ -230,6 +230,9 @@ def output(text):
 
 def pictures():
     """Pictures of the notebook: gen/nb_<number of the cell>.png."""
+    coco = ROOT / "Examples" / "two_wing_ffwt" / "results" / "coco_two_wings.png"  # written by coco_two_wings.m
+    if coco.exists():
+        (GEN / coco.name).write_bytes(coco.read_bytes())
     for i, c in enumerate(json.loads(NOTEBOOK.read_text(encoding="utf-8"))["cells"]):
         for o in c.get("outputs", []):
             if "image/png" in o.get("data", {}):

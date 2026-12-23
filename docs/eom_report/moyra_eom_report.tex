@@ -1267,6 +1267,75 @@ The floating wingtip raises the divergence speed by 20 to 27\,\%.  At the $8^\ci
 \label{fig:div}
 \end{figure}
 
+\subsection{Dynamic divergence of a half wing on a free fuselage}
+\label{sec:dyndiv}
+Static divergence needs a wall.  A wing on a fuselage that can move up and down does not simply twist away: the lift that twists it also lifts the fuselage, which reduces the angle of attack again.  The real root through zero is replaced by a slow oscillation that grows, \emph{dynamic divergence}.  J.\,W.~Edwards and C.\,D.~Wieseman (\emph{Flutter and Divergence Analysis Using the Generalized Aeroelastic Analysis Method}, NASA Langley, 2003) show it for an airfoil on two springs attached to a wall or to a free fuselage mass, with exact unsteady air loads.  \code{Examples/dynamic\_divergence} repeats this with a flexible half wing without wingtip.
+
+\paragraph{Model.}  Every section is the airfoil of the paper: chord 6\,ft, elastic axis at 40\,\%, centre of mass at 37\,\% or 45\,\%, mass ratio 20, $r_\alpha^2=0.25$.  The stiffnesses of the uniform wing of 30\,ft half span follow from the frequencies of the airfoil, 10\,rad/s in bending and 25\,rad/s in torsion.  Fuselage: rigid body of the mass of the wing on a \code{support} that is free in plunge and pitch, each with a spring.  $k_{\rm plunge}=0$: free; $k_{\rm plunge}\to\infty$: held.  $k_{\rm pitch}$ is large unless stated.  No weight, no angle of attack.  With strip theory the wing has the two-dimensional air loads of the paper; the lifting line adds the induced flow of aspect ratio 10.
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{divergence_roots.png}
+\caption{Free fuselage, centre of mass at 37\,\%: roots over the airspeed.  Left: the airfoil of the paper (its Fig.~5) recomputed without moyra.  Middle: the wing.  Right: with a heavier fuselage the oval of the divergence mode shrinks to the origin, i.e.\ to static divergence.}
+\label{fig:dyndivroots}
+\end{figure}
+
+\begin{center}\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+speed [ft/s], frequency [rad/s] & \multicolumn{2}{c}{fuselage held} & \multicolumn{2}{c}{fuselage free}\\
+centre of mass & 37\,\% & 45\,\% & 37\,\% & 45\,\%\\
+\midrule
+\multicolumn{5}{@{}l}{\emph{divergence}}\\
+paper, Table~I (Fig.~6) & 217.0 & 216.6 & 232.9, 7.29 & 215.2 (213.5), 7.30\\
+airfoil recomputed & 216.5 & 216.5 & 230.8, 7.33 & 213.5, 7.26\\
+wing, strip theory & 216.5 & 216.5 & 248.7, 6.04 & 231.3, 6.54\\
+wing, lifting line & 254.2 & 254.2 & 275.6, 6.92 & 259.0, 7.44\\
+\midrule
+\multicolumn{5}{@{}l}{\emph{flutter}}\\
+paper, Table~I (Fig.~6) & 257.1, 15.64 & 169.1, 16.07 & 284.1, 16.84 & 159.5 (159.3), 17.37\\
+airfoil recomputed & 257.1, 15.64 & 169.0, 16.06 & 280.4, 16.89 & 159.2, 17.36\\
+wing, strip theory & 288.7, 15.38 & 172.5, 16.06 & none up to 330 & 172.1, 16.36\\
+wing, lifting line & none up to 330 & 192.9, 16.43 & none up to 330 & 193.1, 16.55\\
+\bottomrule
+\end{tabular}
+\end{center}
+The wing is a different structure, so its dynamic divergence cannot have the numbers of the airfoil: bending and twist vary along the span.  Static divergence is the same by construction.  Table~I and Fig.~6 of the paper differ by up to 0.8\,\%; the recomputed airfoil agrees with the figure, and with Table~I at 37\,\% to 1.3\,\%.  The pair becomes real at 381.8 and 308.5\,ft/s (paper: 380 and 308.15).
+
+\paragraph{With COCO.}  Static divergence is a branch point of the straight wing, dynamic divergence a Hopf point; COCO finds all speeds of the table for the wing to the printed digits of a separate bisection in Python.  Figure~\ref{fig:dyndivcurves} continues the Hopf point:
+\begin{itemize}
+\item \textbf{Fuselage mass.}  A heavy fuselage does not move in time: the speed falls to that of static divergence and the frequency to zero, as the paper reports.
+\item \textbf{Plunge stiffness.}  Any spring brings static divergence back at 216.5\,ft/s, because a constant deflection can be held again.  With a soft one it is too slow to matter: at 235\,ft/s the amplitude doubles in 237, 24, 2.9 and 0.8\,s for $k_{\rm plunge}/(m\omega_h^2)=10^{-3}$, $10^{-2}$, 0.1 and 1.  The Hopf point meanwhile becomes the bending-torsion flutter of the held wing, on one uninterrupted curve.
+\item \textbf{Pitch stiffness.}  A soft pitch spring acts in series with the torsion of the wing and lowers both speeds.
+\end{itemize}
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{divergence_curves.png}
+\caption{Point of dynamic divergence, continued with COCO in fuselage mass, plunge stiffness and pitch stiffness.  Dashed: static divergence of the held wing.}
+\label{fig:dyndivcurves}
+\end{figure}
+
+\paragraph{Large deflections.}  Between the two speeds the support decides: at 235\,ft/s the same disturbance of $0.05^\circ$ makes the held wing diverge in about 4\,s and dies out on the free one (Figure~\ref{fig:dyndivmotion}).  Both instabilities are \emph{subcritical}: the static shapes beyond divergence and the limit cycles beyond the Hopf point exist at lower airspeeds and are unstable.  A large enough disturbance therefore makes the wing diverge below the linear speed.  At 210\,ft/s the static shape has a tip twist of $11.3^\circ$: released from 0.95 times this shape the held wing returns to zero, from 1.05 times it diverges within 3\,s.  Nothing in this model (no stall) stops it afterwards.
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{divergence_motion.png}
+\caption{Strip theory, centre of mass at 37\,\%.  Left, middle: motion after a small disturbance.  Right: static shapes of the held wing and limit cycles of the free one.}
+\label{fig:dyndivmotion}
+\end{figure}
+
+\paragraph{A trap: chordwise bending.}  This conclusion depends on the shape functions for $\psi$.  A wing that is stiff in its own plane has $\kappa_z\approx0$, by (P\,13) $\psi'=\theta'\tan\phi/\cos\theta$: bent and twisted, it also turns about its normal.  With too few functions it cannot, and the model resists with $EI_z$.  Airspeed that holds a tip twist of $6^\circ$:
+\begin{center}\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\code{n\_psi} & 1 & 2 & 3 & 4 & 6 (all functions refined)\\
+\midrule
+airspeed [ft/s] & 247.0 & 222.8 & 215.0 & 215.0 & 214.4\\
+\bottomrule
+\end{tabular}
+\end{center}
+With one or two functions divergence would look supercritical, i.e.\ harmless.  Three or more agree.  With four or five, chordwise stiffnesses between 10 and 300 times $EI_x$ change these speeds by less than 0.5\,\%.  The two-wing aircraft of Section~\ref{sec:freeflight} uses one function; with three, its flutter speeds change from 18.27 to 18.06\,m/s (tips locked) and from 13.95 to 13.92\,m/s (tips free).  The tunnel wing has three.
+
+\paragraph{Correction.}  Structural damping used to leave out the modes in which hinges or the support move most.  With a stiff support that rule dropped a mode of the wing.  Now the modes with the largest share of strain energy in the beams are kept; results of the earlier models do not change.
+
 \subsection{Lifting line against doublet lattice}
 \label{sec:dlm}
 \begin{incode}

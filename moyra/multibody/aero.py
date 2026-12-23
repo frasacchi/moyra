@@ -538,16 +538,18 @@ class AeroelasticSystem:
     def set_modal_damping(self, zeta, z0=None, weightless=None):
         """Structural damping of paper eq. 24, ``C_s = Phi_q^-T diag(2 zeta omega) Phi_q^-1`` about the wind-off equilibrium.
 
-        One mode is retained per beam coordinate: the modes dominated by hinge rotations or by the motion of the support are left out.  ``zeta``: scalar or one
+        One mode is retained per beam coordinate, those with the largest share of their energy in the beams: rigid motion, free hinges and stiff springs of
+        hinges or of the support are left out.  ``zeta``: scalar or one
         value per retained mode.  ``z0, weightless``: see :meth:`wind_off_modes`.  Returns the wind-off frequencies of the retained modes.
         """
         f, Phi, _ = self.wind_off_modes(z0, weightless)
         hinge = np.setdiff1d(np.arange(self.nz), self.iz)
         keep = np.arange(self.nz)
         if hinge.size:
-            s = self.system
-            share = np.abs(Phi[hinge]).max(0) / np.abs(Phi).max(0) / np.maximum(np.abs(f), 1e-6)
-            keep = np.sort(np.argsort(share)[: self.iz.size])
+            w2, inv = (2 * np.pi * f) ** 2 * np.sign(f), np.linalg.inv(Phi)
+            K = (inv.T * w2) @ inv
+            share = np.einsum("im,ij,jm->m", Phi[self.iz], K[np.ix_(self.iz, self.iz)], Phi[self.iz]) / (np.abs(w2) + 1e-8 * np.abs(w2).max())
+            keep = np.sort(np.argsort(-share)[: self.iz.size])
         Pq = np.linalg.inv(Phi[np.ix_(self.iz, keep)])
         self.C_s = Pq.T @ np.diag(2 * np.broadcast_to(zeta, keep.shape) * 2 * np.pi * np.abs(f[keep])) @ Pq
         return f[keep]

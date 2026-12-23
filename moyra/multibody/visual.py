@@ -102,6 +102,19 @@ def plot(ae, X, file=None, color="alpha_eff", title=None, view=(18, -55), limit=
     return fig
 
 
+def joint_traces(system, t, X, still=0.01):
+    """``[(label, t, rows)]`` of the joint coordinates in the states ``X``: height of the support, its angles and the fold angles; angles that move less than ``still`` degrees are left out."""
+    names = [n for j in system.joints for n in j.free]
+    out = [("height [m]", t, X[[system.index("plunge")]])] if "plunge" in names else []
+    angles = [(f"{n} [deg]", [system.index(n)]) for n in names if n != "plunge"]
+    folds = [system.index(j.name) for j in system.joints if j.kind == "revolute"]
+    for label, rows in angles + ([("fold angle [deg]", folds)] if folds else []):
+        y = np.degrees(X[rows])
+        if label.startswith("fold") or np.ptp(y, axis=1).max() > still:
+            out.append((label, t, y))
+    return out
+
+
 def animate(ae, t, X, file, fps=20, speed=1.0, color="alpha_eff", title=None, view=(18, -55), limit=None, dpi=80, **over):
     """Animation of the states ``X`` (columns) at the times ``t``, written to ``file`` (``.gif``).
 
@@ -109,7 +122,7 @@ def animate(ae, t, X, file, fps=20, speed=1.0, color="alpha_eff", title=None, vi
     limit : end of the colour scale (default: the largest value that occurs).
     over : parameter values that differ from those of the system, e.g. ``U_inf=21``.
 
-    Next to the wing: fold angles (if there is a hinge) and the displacement of the wing tips normal to the undeformed planform.
+    Next to the wing: height and angles of the support, fold angles (those that move) and the displacement of the wing tips normal to the undeformed planform.
     """
     import matplotlib.pyplot as plt
     from matplotlib.animation import FuncAnimation, PillowWriter
@@ -118,9 +131,8 @@ def animate(ae, t, X, file, fps=20, speed=1.0, color="alpha_eff", title=None, vi
     frames = np.arange(t[0], t[-1] + 1e-9, speed / fps)
     XF = np.array([np.interp(frames, t, x) for x in X])
     mesh, val = _frames(ae, XF, color, over)
-    hinge = np.setdiff1d(np.arange(ae.nz), ae.iz)
     ends = np.cumsum(ae.aero.halves) - 1
-    traces = [("fold angle [deg]", t, np.degrees(X[hinge]))] if hinge.size else []
+    traces = joint_traces(ae.system, t, X)
     fine = np.linspace(0, t.size - 1, min(t.size, 3000)).astype(int)
     traces.append(("wing tip, normal displacement [m]", t[fine], ae.mesh(X[:, fine], **over)["EA"][:, 2, ends].T))
 

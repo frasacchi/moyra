@@ -10,7 +10,18 @@ The numbers are round on purpose, so that you can check them.  Open the notebook
 
 \subsection{Switches}
 \listing{n_switch}
-How many shape functions?  Enough that one more changes nothing you care about.  Bending up needs most, because it carries the lift.
+How many shape functions?  Enough that one more changes nothing you care about.  Bending up needs most, because it carries the lift.  The notebook uses one function for chordwise bending to stay quick.  Measured against Eq.~(\ref{eq:psilock}) that is the weak spot:
+\begin{center}\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\code{n\_psi} & 1 (notebook) & 2 & 3 & 4\\
+\midrule
+flutter in flight, tips free [m/s] & 13.946 & 13.924 & 13.919 & 13.919\\
+flutter in flight, tips locked [m/s] & 18.267 & 18.079 & 18.061 & 18.060\\
+\bottomrule
+\end{tabular}
+\end{center}
+Pitch, fold and lift change in the fourth digit at most.  Use 3 for results that matter.
 
 \subsection{Bodies and joints}
 \listing{n_bodies}

@@ -189,7 +189,7 @@ Every line of \code{build} that a clamped beam uses has now been followed once. 
 \toprule
 argument & meaning\\
 \midrule
-\code{n\_theta, n\_psi, n\_phi} & shape functions of bending up, bending in the plane and twist.  Start with 4, 1, 2 for a slender wing; the tunnel wing needed 5, 3, 3.\\
+\code{n\_theta, n\_psi, n\_phi} & shape functions of bending up, bending in the plane and twist.  Start with 4, 1, 2 for a slender wing and small deflections; the tunnel wing needed 5, 3, 3.  See the warning below.\\
 \code{n\_s} & Gauss points, 8 to 12\\
 \code{params} & suffix of its parameters: \code{L\_w, rho\_w, EIx\_w, GJ\_w, EIz\_w, EI12\_w, Irot\_w}\\
 \code{clamped, R0, r0} & root fixed in this orientation and place, or floating (\code{clamped=False}) and held by a joint\\
@@ -200,4 +200,11 @@ argument & meaning\\
 \bottomrule
 \end{tabularx}
 \end{center}
+\begin{careful}
+\textbf{Do not save on} \code{n\_psi}\textbf{.}  A wing is stiff in its own plane, so $\kappa_z\approx0$.  By (\ref{P13}) that does not mean $\psi=0$, but
+\begin{equation}
+\kappa_z=0\quad\Rightarrow\quad\psi'=\frac{\theta'\tan\phi}{\cos\theta}:\label{eq:psilock}
+\end{equation}
+a wing that is bent \emph{and} twisted also turns about its normal.  With too few functions $\psi$ cannot follow, the large $EI_z$ resists, and the wing is too stiff in torsion.  The half wing of the report (Section ``Dynamic divergence''), loaded beyond its divergence speed until the tip is twisted by $6^\circ$, needs 215\,ft/s with three or more functions, but 223 with two and 247 with one.  Linear results about a straight wing do not notice.
+\end{careful}
 Section axes: $x$ along the chord (aft on the right wing), $y$ along the beam, $z$ normal.  \code{EIx}: bending about the chord, i.e.\ up and down.

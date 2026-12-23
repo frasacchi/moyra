@@ -351,7 +351,8 @@ LISTINGS = [
     Listing("ae_damp", AERO, "f, Phi, _ = self.wind_off_modes(z0, weightless)", "return f[keep]", after="def set_modal_damping(", title="AeroelasticSystem.set_modal_damping", notes=[
         ("f, Phi, _ = self.wind_off_modes", r"Modes without air."),
         ("hinge = np.setdiff1d", r"Coordinates that are no beam coordinates: fold angles, plunge, pitch."),
-        ("keep = np.sort(np.argsort(share)", r"One mode per beam coordinate; those of rigid motion are left out."),
+        ("share = np.einsum(", r"Share of the energy of every mode that is strain of the beams."),
+        ("keep = np.sort(np.argsort(-share)", r"One mode per beam coordinate: rigid motion, free hinges and stiff supports are left out."),
         ("Pq = np.linalg.inv(Phi[np.ix_(self.iz, keep)])", r"$\Phi_f^{-1}$."),
         ("self.C_s = Pq.T @ np.diag", r"\eqref{P24}."),
     ]),

@@ -154,7 +154,9 @@ switch word
 	otherwise,            knob = {'k_pitch',G};                  at = [0 100 300]; lim = [-200 400]; born = {};
 end
 [fun,~,names] = problem(p0,s,held || strcmp(word,'plunge_spring'),knob);  J = fun{2};  A = @(q) J(0,q(:));  n = size(A([800;0]),1);
-range = {[150 3000],lim};  out = struct('hopf',{{}},'static',{{}},'merge',{{}});  grid = 200:10:2650;
+range = {[150 3000],lim};  out = struct('hopf',{{}},'static',{{}},'merge',{{}});
+top = 2650;  if strcmp(word,'mass'), top = 3050; end                  % above 2700 ft/s a third mode of 33 rad/s and more flutters
+grid = 200:10:top;
 for L = at
 	% onset of oscillations
 	pairs = @(U) sum(real(eig(A([U;L]))) > 1e-6 & imag(eig(A([U;L]))) > 1e-3 & imag(eig(A([U;L]))) < 200);
@@ -165,7 +167,7 @@ for L = at
 		run_ = sprintf('%s_%d',word,numel(out.hopf)+1);
 		coco(ode_isol2ep(coco_set(settings(coco_prob(),1,40),'cont','h0',0.5),'',fun{:},zeros(n,1),names,[U-3; L]),[run_ '_start'],[],1,'U',[U-4 U+4]);
 		bd = coco_bd_read([run_ '_start']);  lab = coco_bd_labs(bd,'HB');  if isempty(lab), fprintf('no Hopf point near %.1f ft/s\n',U); continue, end
-		o = coco(ode_HB2HB(coco_set(settings(coco_prob(),6,900),'cont','h0',0.5),'',[run_ '_start'],lab(1)),run_,[],1,{'U','L'},{[150 2700],lim});  % above: modes of 40 rad/s and more, not of interest here
+		o = coco(ode_HB2HB(coco_set(settings(coco_prob(),6,900),'cont','h0',0.5),'',[run_ '_start'],lab(1)),run_,[],1,{'U','L'},{[150 top+50],lim});
 		c = struct('U',coco_bd_col(o,'U'),'L',coco_bd_col(o,'L'));  c.omega = nan(size(c.U));
 		for j = 1:numel(c.U), [w,re] = frequency(A([c.U(j); c.L(j)]));  if abs(re) < 1e-2, c.omega(j) = w; end, end
 		ok = ~isnan(c.omega);  c = structfun(@(x) x(ok),c,'UniformOutput',false);        % the rest: two real roots of opposite sign, beyond the point where the frequency is zero

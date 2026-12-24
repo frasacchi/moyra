@@ -1,12 +1,14 @@
 """How firmly is the fuselage held?  Maps of stability over the airspeed and the mass, spring or damper of the fuselage, all curves from coco_bah.m.
 
     python maps.py             # all
-    python maps.py mass limit plunge pitch vgf origin
+    python maps.py mass airfoils limit plunge pitch vgf origin
 """
 import sys
 
 import matplotlib.patheffects as pe
 import numpy as np
+from matplotlib.colors import ListedColormap
+from matplotlib.patches import Patch
 from matplotlib.ticker import FixedLocator
 
 import airfoil as af
@@ -15,6 +17,7 @@ from plots import BLUE, GREEN, GREY, HERE, INK, ORANGE, Straight, plt, results, 
 
 RUST, LEAF, VIOLET = "#b8481a", "#0d7a53", "#8a5bd6"
 HALO = [pe.withStroke(linewidth=3, foreground="w")]
+plt.rcParams.update({"hatch.color": "#8a8a8a", "hatch.linewidth": 0.5})
 # MSC Nastran, doublet lattice 24 x 12 boxes, all boxes splined: property/reference and airspeeds [ft/s] at which a mode becomes unstable or stable again
 NASTRAN = dict(
     mass=((1, 987.8), (3, 1068.9), (10, 1115.6), (100, 1137.1), (1e4, 1139.6), (1e6, 1139.6), (1, 1836.8), (3, 1703.8), (10, 1650.0), (100, 1628.0), (1e6, 1624.9), (1, 2040.6), (3, 2146.6), (10, 2209.6), (100, 2242.1), (1e4, 2246.2), (1e6, 2246.2)),
@@ -88,87 +91,247 @@ def at_mass(c, m, key="omega"):
     return sorted(out)
 
 
-LABELS = (
-    (("flutter", (1535, 60), INK, "right"), ("dynamic\ndivergence", (2262, 1.2), RUST, "left"), ("ends: no more\noscillation", (2180, 40), BLUE, "left"), ("flutter ends", (2085, 1500), INK, "left")),
-    (("starts", (213, 30), RUST, "right"), ("dynamic\ndivergence", (289, 1.55), RUST, "left"), ("ends: no more\noscillation", (266, 40), BLUE, "left"), ("flutter", (261, 1500), INK, "left")),
-    (("flutter", (172, 300), INK, "left"), ("starts", (214, 30), RUST, "right"), ("dynamic\ndivergence", (238, 1.7), RUST, "left"), ("ends: no more\noscillation", (262, 40), BLUE, "left")),
-)
+LABELS = {
+    "wing": (
+        ("stable", (1000, 6e4), LEAF, "center"),
+        ("only flutter", (1530, 1.05), INK, "center"),
+        ("flutter +\ndynamic\ndivergence", (1935, 5.0), RUST, "center"),
+        ("only dynamic\ndivergence", (2440, 1.25), RUST, "center"),
+        ("flutter +\nstatic\ndivergence", (1895, 3e3), VIOLET, "center"),
+        ("only static divergence:\ngrows without oscillating", (2440, 3e3), VIOLET, "center"),
+        ("flutter ends:\ntorsion is damped again", (2090, 60), INK, "left"),
+        ("oscillation ends", (2420, 5.0), BLUE, "left"),
+        ("second\nflutter", (2960, 300), INK, "center"),
+    ),
+    37: (("stable", (180, 100), LEAF, "center"), ("only dynamic divergence", (290, 0.45), RUST, "center"), ("only static\ndivergence", (239, 3e3), VIOLET, "center"), ("both", (300, 2.2), RUST, "center"), ("flutter + static divergence", (345, 300), VIOLET, "center")),
+    45: (("stable", (140, 100), LEAF, "center"), ("only flutter", (192, 3), INK, "center"), ("flutter + dynamic\ndivergence", (252, 2), RUST, "center"), ("flutter + static divergence", (278, 300), VIOLET, "center")),
+}
+
+
+def wing_curves():
+    """COCO curves of the BAH wing: flutter of the torsion mode, loop (dynamic divergence starts, flutter ends), second flutter, birth and end of the slow oscillation."""
+    c = curves("mass")
+    h = sorted(c["hopf"], key=lambda q: q["U"].min())
+    return h[0], h[1], h[2] if len(h) > 2 else None, c["merge"][0], c["merge"][1]
+
+
+def halves(c):
+    """A curve that turns back at its lightest fuselage: both halves, the slower one first; an open curve has one half."""
+    i = int(np.argmin(c["L"]))
+    out = [{k: v[s] for k, v in c.items()} for s in (slice(None, i + 1), slice(i, None)) if c["L"][s].size > 3]
+    return sorted(out, key=lambda q: q["U"][np.argmax(q["L"])])
+
+
+def level(c, lev):
+    """Airspeed of a curve over the levels; not a number where the curve does not exist."""
+    if c is None:
+        return np.full(lev.size, np.nan)
+    k = np.argsort(c["L"])
+    return np.interp(lev, c["L"][k], c["U"][k], left=np.nan)
+
+
+class Limits:
+    """Airspeeds between which a mode is unstable, over the fuselage mass: ``torsion`` and ``second`` flutter, ``slow`` oscillation, then ``real`` roots."""
+
+    def __init__(self, flutter, slow, end, second=None, wing=None, n=700):
+        self.lev = lev = np.linspace(-0.46, TOP, n)
+        fast, loop = halves(flutter), halves(slow)
+        self.f0, self.d0, self.d1, self.second = level(fast[0], lev), level(loop[0], lev), level(end, lev), level(second, lev)
+        self.f1 = level(loop[1] if len(loop) > 1 else fast[1] if len(fast) > 1 else None, lev)
+        self.change = None
+        if len(loop) > 1:  # lighter than the turning point of the loop: one mode, first torsion, then the slow oscillation; divided where it has the frequency of the turning point
+            i = int(np.argmin(slow["L"]))
+            tip, w = slow["L"][i], slow["omega"][i]
+            x, u = [tip], [slow["U"][i]]
+            for l in np.linspace(-0.46, tip - 0.01, 5):
+                U0, w0 = at_mass(flutter, 10**l)[0]
+                U = np.arange(U0, 2900.0, 4.0)
+                s = wing.follow(1j * w0, U, 10**-l)
+                x.append(l), u.append(U[np.flatnonzero(s.imag < w)[0]])
+            k = np.argsort(x)
+            self.change = {"L": np.array(x)[k], "U": np.array(u)[k]}
+            light = lev < tip
+            self.f1[light] = self.d0[light] = np.interp(lev[light], self.change["L"], self.change["U"])
+
+    def unstable(self, U, i):
+        """torsion, slow oscillation, real roots, second flutter at the airspeeds ``U`` and the levels ``i``"""
+        inf = lambda a: np.where(np.isnan(a[i]), np.inf, a[i])
+        return (U > inf(self.f0)) & (U < inf(self.f1)), (U > inf(self.d0)) & (U < inf(self.d1)), U > inf(self.d1), U > inf(self.second)
+
+
+STABLE, FLUTTER, DYNAMIC, REAL = "#e6f5ee", "#dcdcdc", "#fbd9c9", "#e2d8f6"
+
+
+def colour_map(ax, z, xlim):
+    """Colour: what the slow motion does; hatching: flutter."""
+    U = np.linspace(*xlim, 900)
+    t, d, r, s = z.unstable(U[None, :], np.arange(z.lev.size)[:, None])
+    kind = np.where(r, 3, np.where(d, 2, np.where(t | s, 1, 0)))
+    ax.pcolormesh(U, z.lev, kind, cmap=ListedColormap([STABLE, FLUTTER, DYNAMIC, REAL]), vmin=-0.5, vmax=3.5, shading="nearest", rasterized=True, zorder=0)
+    for m, h in ((t, "//"), (s, "\\\\")):
+        if m.any():
+            ax.contourf(U, z.lev, m.astype(float), levels=[0.5, 1.5], colors="none", hatches=[h], zorder=0.5)
+
+
+def legend(ax, second=False, **kw):
+    h = [Patch(fc=STABLE, label="stable"), Patch(fc=FLUTTER, hatch="//", ec="#8a8a8a", lw=0, label="flutter (torsion)")]
+    h += [Patch(fc=DYNAMIC, label="dynamic divergence"), Patch(fc=REAL, label="static divergence")]
+    h += [Patch(fc=REAL, hatch="\\\\", ec="#8a8a8a", lw=0, label="second flutter")] if second else []
+    return ax.legend(handles=h + ax.get_legend_handles_labels()[0], **kw)
+
+
+def along(ax, U, s, every, name, colour, side=1, skip=(), gap=60.0):
+    """Airspeeds along a root locus: dots every ``every`` ft/s, numbers every ``name`` ft/s on one side of the curve, none within ``gap`` ft/s of ``skip``."""
+    ok = s.imag > 2e-2
+    at = lambda u: complex(np.interp(u, U, s.real), np.interp(u, U, s.imag))
+    lo, hi = U[ok][0], U[ok][-1]
+    p = ax.transData.transform
+    box = lambda q: ax.get_xlim()[0] < q.real < ax.get_xlim()[1] and ax.get_ylim()[0] < q.imag < ax.get_ylim()[1]
+    for u in np.arange(np.ceil(lo / every) * every, hi, every):
+        q = at(u)
+        if not box(q):
+            continue
+        named = name and abs(u / name - round(u / name)) < 1e-9 and all(abs(u - v) > gap for v in skip)
+        ax.plot(q.real, q.imag, "o", ms=4.5 if named else 2.6, color=colour, zorder=4)
+        if named:
+            du = (U[-1] - U[0]) * 0.004
+            a, b = (p((at(np.clip(u + e, lo, hi)).real, at(np.clip(u + e, lo, hi)).imag)) for e in (-du, du))
+            n = np.array([-(b - a)[1], (b - a)[0]]) * side / max(np.hypot(*(b - a)), 1e-9)
+            ax.annotate(f"{u:.0f}", (q.real, q.imag), n * 10, textcoords="offset points", ha="center", va="center", color=INK, fontsize=8, path_effects=HALO, zorder=7)
+
+
+def mark(ax, at, text, xy, colour, **kw):
+    """Circle with an airspeed; ``xy``: offset in points."""
+    ax.plot(*at, "o", ms=7, mfc="w", mec=colour, mew=1.8, zorder=8, clip_on=False)
+    ax.annotate(text, at, xy, textcoords="offset points", color=colour, fontweight="bold", fontsize=8.5, path_effects=HALO, zorder=9, **{"ha": "center", "va": "center", **kw})
+
+
+def name_mass(m):
+    return f"{m:g} x" if m < 1e4 else f"$10^{TOP}$ x"
+
+
+def boundaries(ax, z, slow, flutter, ends, static, xlim, lim):
+    """Curves of COCO on the coloured map."""
+    loop = halves(slow)
+    ax.plot(flutter["U"], flutter["L"], color=INK, lw=2.4)
+    if len(loop) > 1:
+        ax.plot(loop[1]["U"], loop[1]["L"], color=INK, lw=2.4)
+        ax.plot(z.change["U"], z.change["L"], ":", color=INK, lw=1.6)
+    ax.plot(loop[0]["U"], loop[0]["L"], color=ORANGE, lw=2.8)
+    ax.plot(ends["U"], ends["L"], color=BLUE, lw=2.6)
+    ax.axvline(static, color=GREY, lw=1.3, ls="--", zorder=1)
+    ax.plot(static, TOP, "*", ms=15, color=ORANGE, mec=INK, zorder=6, clip_on=False)
+    ax.set_xlim(xlim)
+    ax.grid(False)
 
 
 def mass():
-    """Flutter and dynamic divergence while the fuselage mass grows to a million times the published one: BAH wing and the airfoil of Edwards and Wieseman."""
-    fig, axs = plt.subplots(2, 3, figsize=(15.0, 9.6), layout="constrained", height_ratios=(1.15, 1))
-    f, b, a = straight(), curves("mass"), results("airfoil")
-    loop = max((c for c in b["hopf"] if c["U"].min() > 1600), key=lambda c: c["U"].size)
-    first = min(b["hopf"], key=lambda c: c["U"].min())
-    lim, all_ends = (-0.46, TOP), []
-    for col, (ax, bx) in enumerate(axs.T):
-        if col == 0:
-            flutter, slow, static, ends = first, loop, f.UD, b["merge"][1]
-            name, xlim = "BAH wing (moyra)", (900, 3050)
-        else:
-            cg = (37, 45)[col - 1]
-            r = {k: once({q: v / (100 if q == "L" else 1) for q, v in c.items()}) for k, c in a[f"cg{cg}"].items()}
-            flutter, slow, static, ends = r["flutter"], r["dynamic"], af.STATIC, r["end_"]
-            name, xlim = f"airfoil of the NASA paper, c.g. at {cg} % chord", ((150, 430), (120, 330))[col - 1]
-        all_ends.append(ends)
-        ax.axvline(static, color=GREY, lw=1.3, ls="--")
-        # dynamic divergence: from the onset to the point where the pair splits into two real roots
-        pair = slow["omega"] < 13  # the rest of the loop: flutter ends
-        lev = np.linspace(slow["L"][pair].min(), TOP, 500)
-        start, end = (np.interp(lev, q["L"][k], q["U"][k]) for q, k in ((slow, np.flatnonzero(pair)[np.argsort(slow["L"][pair])]), (ends, np.argsort(ends["L"]))))
-        ax.fill_betweenx(lev, start, end, color=ORANGE, alpha=0.14, lw=0)
-        ax.plot(ends["U"], ends["L"], color=BLUE, lw=2.6)
-        ax.plot(np.where(pair, np.nan, slow["U"]), slow["L"], color=INK, lw=2.4)
-        ax.plot(np.where(pair, slow["U"], np.nan), slow["L"], color=ORANGE, lw=2.6)
-        ax.plot(flutter["U"], flutter["L"], color=INK, lw=2.4)
-        ax.set_xlim(xlim)
-        log_axis(ax, *lim, ("fuselage mass / published mass" if col == 0 else "fuselage mass / airfoil mass") if col < 2 else "")
-        ax.set(title=name, xlabel="airspeed [ft/s]")
-        ax.plot(static, TOP, "*", ms=15, color=ORANGE, mec=INK, zorder=6, clip_on=False)
-        if col == 0:
-            nastran(ax, "mass")
-        else:
-            (u0, _, d0, _), (u1, _, d1, _) = af.TABLE[(cg, "held")], af.TABLE[(cg, "free")]
-            ax.plot((u0, d0, u1, d1), (TOP, TOP, 0, 0), "s", ms=6.5, mfc="w", mec=GREEN, mew=1.6, zorder=7, label="paper, Table I", clip_on=False)
-        ax.legend(loc="lower right")
-        for text, xy, colour, ha in LABELS[col]:
+    """BAH wing: which mode is unstable, over the airspeed and the fuselage mass up to a million times the published one; root loci with airspeeds."""
+    fig = plt.figure(figsize=(16.0, 10.0), layout="constrained")
+    g = fig.add_gridspec(2, 2, width_ratios=(1.12, 1), height_ratios=(1, 1.12))
+    ax, fx, sx = fig.add_subplot(g[:, 0]), fig.add_subplot(g[0, 1]), fig.add_subplot(g[1, 1])
+    f = straight()
+    flutter, slow, second, birth, ends = wing_curves()
+    lim, xlim = (-0.46, TOP), (800, 3050)
+    z = Limits(flutter, slow, ends, second, f)
+    colour_map(ax, z, xlim)
+    boundaries(ax, z, slow, flutter, ends, f.UD, xlim, lim)
+    if second is not None:
+        ax.plot(second["U"], second["L"], color=INK, lw=2.0, ls=(0, (5, 2)))
+    log_axis(ax, *lim, "fuselage mass / published mass")
+    ax.set(xlabel="airspeed [ft/s]", title="BAH wing: which mode is unstable?")
+    nastran(ax, "mass")
+    legend(ax, second is not None, loc="upper center", bbox_to_anchor=(0.5, -0.06), ncols=3, handlelength=2.6, handleheight=1.3)
+    for text, xy, colour, ha in LABELS["wing"]:
+        word(ax, text, xy, colour, ha)
+    # ---- root loci with airspeeds
+    fx.set(xlim=(-1.0, 1.05), ylim=(15.3, 22.6), xlabel="growth rate [1/s]", ylabel="frequency [rad/s]", title="flutter mode (wing torsion); numbers: airspeed in ft/s")
+    sx.set(xlim=(-7.5, 10.5), ylim=(0, 11.6), xlabel="growth rate [1/s]", ylabel="frequency [rad/s]", title="slow mode: dynamic divergence between the vertical line and the blue circle")
+    for bx in (fx, sx):
+        bx.axvspan(0, bx.get_xlim()[1], color="#f4f4f4", zorder=0)
+        bx.axvline(0, color=INK, lw=0.9)
+    fig.canvas.draw()
+    for i, (m, dark, warm) in enumerate(zip(MASSES, DARK, WARM)):
+        (U0, w0), (UE, root) = at_mass(flutter, m)[0], at_mass(ends, m, "root")[0]
+        a, b = halves(slow)
+        (UD, wd), (UF, wf) = at_mass(a, m)[0], at_mass(b, m)[0]
+        U, s = both_ways(lambda u: f.follow(1j * w0, u, 1 / m), U0, 400, 2500, 2.0)
+        fx.plot(s.real, s.imag, color=dark, lw=2.4, label=name_mass(m))
+        k = int(np.argmin(abs(U - UF)))
+        print(f"{m:g} times the mass: flutter {U0:.1f} ... {UF:.1f} ft/s (there {s[k]:.3f}), largest growth {s.real[(U > U0) & (U < UF)].max():.2f} 1/s; dynamic divergence {UD:.1f} ... {UE:.1f} ft/s, both roots {root:.3g} 1/s at the end")
+        along(fx, U, s, 100, (200, 0, 0, 200)[i], dark, (1, 1, 1, -1)[i], skip=(U0, UF, 1800, 2000) if i == 3 else (U0, UF, 2400))
+        mark(fx, (0, w0), f"{U0:.0f}", ((22, 9), (22, 9), (22, 9), (-24, -4))[i], INK)
+        mark(fx, (0, wf), f"{UF:.0f}", ((-24, 2), (-24, -5), (24, -7), (-24, 7))[i], INK)
+        if wd < 0.05:  # loop too small to be seen
+            sx.plot(0, 0, "o", ms=8, mfc=warm, mec=INK, zorder=8, clip_on=False)
+            sx.annotate(f"{name_mass(m)}: {UD:.0f}", (0, 0), (-14, 20), textcoords="offset points", ha="right", color=INK, fontsize=8.5, path_effects=HALO, arrowprops=dict(arrowstyle="-", color=INK, lw=0.8), zorder=9)
+            continue
+        born = at_mass(birth, m, "root")[0] if m > 1.106 else None  # lighter: the slow mode comes from wing bending
+        U, s = both_ways(lambda u: f.follow(1j * wd, u, 1 / m), UD, born[0] + 0.5 if born else 1100, UE, 1.0)
+        print(f"    slow mode: first {U[0]:.1f} ft/s {s[0]:.3f}" + (f", birth {born[0]:.1f} {born[1]:.3f}" if born else "") + f"; last {U[-1]:.1f} {s[-1]:.3f}")
+        U, s = np.r_[U, UE], np.r_[s, root + 0.021j]
+        if born:
+            U, s = np.r_[born[0], U], np.r_[born[1] + 0.021j, s]
+            mark(sx, (born[1], 0), f"born {born[0]:.0f}", (-8, 13) if m == 10 else (-34, 10), "#6f6f6f")
+        ok = s.imag > 2e-2
+        sx.plot(np.where(ok, s.real, np.nan), np.where(ok, s.imag, np.nan), color=warm, lw=2.6)
+        along(sx, U, s, (100, 100, 50)[i], (200, 200, 100)[i], warm, 1, skip=(UD, born[0] if born else 0), gap=30.0)
+        mark(sx, (0, wd), f"{UD:.0f}", (18, -11), RUST)
+        mark(sx, (root, 0), f"{UE:.0f}", (0, 13) if m < 10 else (0, 13), BLUE)
+        q = s[int(np.argmin(abs(U - (2350, 2130, 1960)[i])))]
+        sx.annotate(name_mass(m), (q.real, q.imag), (-16, -14), textcoords="offset points", color=RUST, ha="center", va="center", path_effects=HALO)
+    fx.legend(title="fuselage mass", loc="upper right")
+    fx.text(-0.97, 18.6, "damped", color=LEAF)
+    fx.text(1.02, 15.45, "grows: unstable", color=INK, ha="right")
+    sx.text(-7.3, 10.9, "damped", color=LEAF)
+    sx.text(10.3, 10.9, "grows: unstable", color=INK, ha="right")
+    return fig, (ax, fx, sx)
+
+
+def airfoils():
+    """The same for the airfoil of Edwards and Wieseman with both centres of mass."""
+    fig, axs = plt.subplots(2, 2, figsize=(15.0, 11.0), layout="constrained", height_ratios=(1.1, 1))
+    lim, a = (-0.46, TOP), results("airfoil")
+    for (ax, bx), cg, xlim in zip(axs.T, (37, 45), ((150, 430), (120, 330))):
+        r = {k: once({q: v / (100 if q == "L" else 1) for q, v in c.items()}) for k, c in a[f"cg{cg}"].items()}
+        flutter, slow, ends = r["flutter"], r["dynamic"], r["end_"]
+        z = Limits(flutter, slow, ends)
+        colour_map(ax, z, xlim)
+        boundaries(ax, z, slow, flutter, ends, af.STATIC, xlim, lim)
+        log_axis(ax, *lim, "fuselage mass / airfoil mass" if cg == 37 else "")
+        ax.set(title=f"airfoil of the NASA paper, c.g. at {cg} % chord", xlabel="airspeed [ft/s]")
+        (u0, _, d0, _), (u1, _, d1, _) = af.TABLE[(cg, "held")], af.TABLE[(cg, "free")]
+        ax.plot((u0, d0, u1, d1), (TOP, TOP, 0, 0), "s", ms=6.5, mfc="w", mec=GREEN, mew=1.6, zorder=7, label="paper, Table I", clip_on=False)
+        for text, xy, colour, ha in LABELS[cg]:
             word(ax, text, xy, colour, ha)
-        if col == 0:
-            note(ax, "starts", (static, 6e4), (1500, 6e4), RUST, "right")
-        # ---- the same modes in the complex plane
-        for m, dark, warm in zip(MASSES, DARK, WARM):
-            for c, colour, lo in ((flutter, dark, 0.35), (slow, warm, 0.80)):
-                hits = at_mass(c, m)
-                if not hits:
-                    continue
-                U0, w0 = hits[0]
-                bx.plot(0, w0, "o", ms=5, mfc="w", mec=colour, mew=1.5, zorder=5)
-                UE, root = at_mass(ends, m, "root")[0]
-                if c is slow:
-                    bx.plot(root, 0, "o", ms=7, mfc="w", mec=BLUE, mew=1.8, zorder=6, clip_on=False)
-                    print(f"{name}, {m:g} times the mass: dynamic divergence {U0:.1f} ... {UE:.1f} ft/s, both roots {root:.3g} 1/s at the end")
-                if w0 < 0.05:  # loop too small to be seen
-                    continue
-                if col == 0:
-                    go = lambda u, s=1j * w0, e=1 / m: f.follow(s, u, e)
-                    step = 2.0
-                else:
-                    go = lambda u, s=1j * w0, e=m**-0.5: af.follow(s, u, e, af.CG[cg])
-                    step = 0.25
-                U, s = both_ways(go, U0, lo * U0 if c is slow else xlim[0] * 0.5, UE if c is slow else min(1.35 * U0, xlim[1]), step)
-                if c is slow:
-                    print(f"    last step at {U[-1]:.2f} ft/s: {s[-1]:.3f}")
-                    U, s = np.r_[U, UE], np.r_[s, root + 0.021j]
-                ok = s.imag > 2e-2
-                bx.plot(np.where(ok, s.real, np.nan), np.where(ok, s.imag, np.nan), color=colour, lw=2.2, label=(f"{m:g} x" if m < 1e4 else f"$10^{TOP}$ x") if c is flutter else None)
-        bx.axvline(0, color=INK, lw=0.8)
-        bx.set(xlabel="growth rate [1/s]", ylabel="frequency [rad/s]" if col == 0 else "", xlim=((-7, 10), (-6, 9), (-6, 9))[col], ylim=(0, 27))
-    axs[1, 0].legend(title="fuselage mass", loc="upper right")
-    for bx, e, y in zip(axs[1], all_ends, ((24.2, 10.0), (24.2, 8.3), (25.4, 8.3))):
-        bx.text(bx.get_xlim()[0] + 0.3, y[0], "flutter mode (torsion)", color=INK)
-        bx.text(bx.get_xlim()[0] + 0.3, y[1], "dynamic divergence", color=RUST)
-        bx.text(np.mean([at_mass(e, m, "root")[0][1] for m in MASSES[:2]]), 0.6, "ends", color=BLUE, ha="center")
+        bx.set(xlabel="growth rate [1/s]", ylabel="frequency [rad/s]" if cg == 37 else "", xlim=(-6, 9.5), ylim=(0, 26), title="root loci; numbers: airspeed in ft/s")
+        bx.axvspan(0, 9.5, color="#f4f4f4", zorder=0)
+        bx.axvline(0, color=INK, lw=0.9)
+        fig.canvas.draw()
+        for i, (m, dark, warm) in enumerate(zip(MASSES, DARK, WARM)):
+            (U0, w0), (UD, wd), (UE, root) = at_mass(flutter, m)[0], at_mass(slow, m)[0], at_mass(ends, m, "root")[0]
+            print(f"c.g. {cg} %, {m:g} times the mass: flutter from {U0:.1f}; dynamic divergence {UD:.1f} ... {UE:.1f} ft/s")
+            go = lambda u, w: af.follow(1j * w, u, m**-0.5, af.CG[cg])
+            U, s = both_ways(lambda u: go(u, w0), U0, 60, min(1.35 * U0, xlim[1]), 0.25)
+            bx.plot(s.real, s.imag, color=dark, lw=2.2, label=name_mass(m))
+            along(bx, U, s, 20, (0, 0, 0, 40)[i], dark, -1, skip=(U0,), gap=20.0)
+            if m in (1, MASSES[-1]):
+                mark(bx, (0, w0), f"{U0:.0f}", (16, 10) if m == 1 else (-16, -10), INK)
+            if wd < 0.05:
+                bx.plot(0, 0, "o", ms=8, mfc=warm, mec=INK, zorder=8, clip_on=False)
+                bx.annotate(f"{name_mass(m)}: {UD:.0f}", (0, 0), (-12, 11), textcoords="offset points", ha="right", color=INK, fontsize=8.5, path_effects=HALO, arrowprops=dict(arrowstyle="-", color=INK, lw=0.8), zorder=9)
+                continue
+            U, s = both_ways(lambda u: go(u, wd), UD, 0.8 * UD, UE, 0.25)
+            U, s = np.r_[U, UE], np.r_[s, root + 0.021j]
+            ok = s.imag > 2e-2
+            bx.plot(np.where(ok, s.real, np.nan), np.where(ok, s.imag, np.nan), color=warm, lw=2.4)
+            along(bx, U, s, 10, 40, warm, 1, skip=(UD, UE), gap=8.0)
+            mark(bx, (0, wd), f"{UD:.0f}", (15, -10), RUST)
+            mark(bx, (root, 0), f"{UE:.0f}", (0, 13), BLUE)
+        bx.text(-5.8, 25.0 if cg == 45 else 24.6, "flutter mode (torsion)", color=INK)
+        bx.text(-5.8, 9.0, "dynamic divergence", color=RUST)
+    axs[1, 0].legend(title="fuselage mass / airfoil mass", loc="upper right")
+    legend(axs[0, 0], loc="lower right", framealpha=0.9, frameon=True, edgecolor="none")
     return fig, axs
 
 
@@ -184,7 +347,7 @@ def limit():
     """How the held wing is approached: distance of the onsets from the held wing, range of airspeeds with a slow oscillation, and its frequency."""
     fig, (a, b) = plt.subplots(1, 2, figsize=(13.0, 5.8), layout="constrained")
     f, c = straight(), curves("mass")
-    loop, first = max((q for q in c["hopf"] if q["U"].min() > 1600), key=lambda q: q["U"].size), min(c["hopf"], key=lambda q: q["U"].min())
+    first, loop, *_ = wing_curves()
     slow = {k: v[loop["omega"] < 13] for k, v in loop.items()}
     # infinitely heavy fuselage, plain eigenvalues
     UF = crossing(lambda u: any((l := f.roots(u, 0.0)).real[l.imag > 14] > 0), 1400, 1700)
@@ -345,7 +508,7 @@ def origin():
     f, U = straight(), np.arange(100.0, 2000.0, 2.0)
     l = f.roots(U[0], 0.1)
     bend = f.follow(l[np.argmin(abs(l - 13.2j))], U, 0.1)
-    U0, w0 = at_mass(max((c for c in curves("mass")["hopf"] if c["U"].min() > 1600), key=lambda c: c["U"].size), 10)[0]
+    U0, w0 = at_mass(wing_curves()[1], 10)[0]
     _, slow = both_ways(lambda u: f.follow(1j * w0, u, 0.1), U0, 1380, 2400, 2.0)
     d = np.loadtxt(HERE / "nastran_vgf.txt")
     d = d[(d[:, 0] == 10) & (d[:, 1] == 2)]
@@ -410,6 +573,6 @@ def vgf():
 
 
 if __name__ == "__main__":
-    for step in sys.argv[1:] or ["mass", "limit", "plunge", "pitch", "vgf", "origin"]:
-        fig, axs = {"mass": mass, "limit": limit, "plunge": plunge, "pitch": pitch, "vgf": vgf, "origin": origin}[step]()
+    for step in sys.argv[1:] or ["mass", "airfoils", "limit", "plunge", "pitch", "vgf", "origin"]:
+        fig, axs = {"mass": mass, "airfoils": airfoils, "limit": limit, "plunge": plunge, "pitch": pitch, "vgf": vgf, "origin": origin}[step]()
         save(fig, f"bah_{step}")

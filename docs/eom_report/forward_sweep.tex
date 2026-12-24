@@ -1,0 +1,123 @@
+\clearpage
+\subsection{The tunnel wing swept forward: dynamic divergence and its control}
+\label{sec:fsw}
+\begin{incode}
+\code{Examples/forward\_sweep/}: \code{fsw\_wing.py} (model), \code{coco\_fsw.m} (maps and cycles), \code{control.py} (control laws, gusts), \code{nastran\_check.py}, \code{plots.py}; test \code{tests/test\_forward\_sweep.py}.
+\code{tunnel\_model(sweep=-SWEEP, carriage=m)} of Section~\ref{sec:aero} gives the wing: 8$^\circ$ forward instead of 8$^\circ$ aft; chords, masses, spar and the 15$^\circ$ flare of the hinge relative to the flow stay as built.
+The root is fixed, or clamped to a carriage of mass $m_c$ that slides without friction normal to the wing.  The carriage stands for half of a fuselage that is free to move up and down.
+\end{incode}
+
+\begin{figure}[ht]
+\centering\includegraphics[width=0.95\linewidth]{fsw_planform.png}
+\caption{Reflected sweep.  Aileron, tab and sensors as in Fig.~7 of the paper; aileron on panels 8 and 9 (24\,\% of the chord), tab on the wingtip (37\,\%).  The carriage is added here.}
+\label{fig:fswplan}
+\end{figure}
+
+\paragraph{Static divergence becomes dynamic.}  All results at zero angle of attack, hanging wing, $m_w=1.96$\,kg:
+\begin{center}\small
+\begin{tabular}{@{}llccc@{}}
+\toprule
+wingtip & & root fixed & $m_c=5m_w$ & $m_c=m_w$\\
+\midrule
+locked & divergence [m/s] & 36.1, static & 37.6, 0.59\,Hz & 46.5, 0.99\,Hz\\
+free & divergence [m/s] & 46.1, static & 47.8, 0.81\,Hz & 55.0, 1.56\,Hz\\
+free & flutter [m/s] & on the edge & 17.6--27.0, 2.1--2.4\,Hz & 17.2--36.2, 2.2--2.8\,Hz\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+\item \emph{Swept aft} the same wing with locked wingtip is stable up to 70\,m/s.  \emph{Swept forward} it bends up, bending raises the incidence of the outer sections, and the lift grows.
+\item \emph{Letting the root move} turns the static divergence into a slow oscillation and delays it (Figure~\ref{fig:fswmap}): the wing bends up, its lift accelerates the carriage upwards, the upward speed takes incidence away again.  In the critical mode the
+carriage moves against the bending ($155^\circ$ out of phase for $m_c=m_w$).  The heavier the carriage, the slower the oscillation and the closer the speed to that of the fixed root.
+\item \emph{The free wingtip} raises static divergence from 36.1 to 46.1\,m/s, because it folds instead of carrying its lift into the wing.  With a moving carriage it brings back the flutter of folding and bending known from the paper.
+\item \emph{Difference to the BAH wing.}  There dynamic divergence is born from two real roots.  Here, with a light carriage, it is the first bending mode itself: its frequency falls from 1.9\,Hz without wind to 1.0\,Hz at the critical speed and to
+zero at 70\,m/s (Figure~\ref{fig:fswroots}).  Two merging real roots, as for the BAH wing, appear only for carriages heavier than $19\,m_w$ (locked wingtip).
+\end{itemize}
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{fsw_map.png}
+\caption{Stability without control.  Lines: COCO; colours: eigenvalues on a grid, computed independently.  Colours as in Figure~\ref{fig:bahmass}.}
+\label{fig:fswmap}
+\end{figure}
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{fsw_roots.png}
+\caption{Carriage as heavy as the wing: growth rate, frequency and the same roots in the plane, with airspeeds.}
+\label{fig:fswroots}
+\end{figure}
+
+\paragraph{Limit cycles do not help.}  The cycles from the points of dynamic divergence stay at almost the same airspeed up to very large bending: with the locked wingtip and $m_c=m_w$ the end of the inner wing moves by 45\,\% of the inner span at
+45.6\,m/s, below the critical 46.5\,m/s.  The geometric stiffening of the wing does not catch the motion.  The flutter cycles of the free wingtip are limited: they connect 17.2 and 36.2\,m/s, with fold angles up to about 41$^\circ$.
+
+\paragraph{Check with MSC Nastran} (\code{nastran\_check.py}: beam elements, doublet lattice with $24\times8$ and $8\times8$ boxes, p-k method).  Both models without weight, because the pendulum stiffness of the hanging wingtip has no simple counterpart in the linear
+Nastran model:
+\begin{center}\small
+\begin{tabular}{@{}llccc@{}}
+\toprule
+wingtip, instability [m/s] & & root fixed & $m_c=5m_w$ & $m_c=m_w$\\
+\midrule
+locked, divergence & moyra & 34.8 & 36.2, 0.54\,Hz & 45.8, 0.90\,Hz\\
+ & Nastran & 35.2 & 36.4, 0.56\,Hz & 45.2, 0.93\,Hz\\
+free, divergence & moyra & 46.8 & 48.8, 0.80\,Hz & 55.8, 1.54\,Hz\\
+ & Nastran & 47.4 & 49.1, 0.83\,Hz & 56.0, 1.61\,Hz\\
+free, flutter & moyra & 11.8--35.2 & 12.2--36.8 & 14.2--43.2\\
+ & Nastran & 12.3--39.3 & 13.1--41.3 & 14.6--48.0\\
+\bottomrule
+\end{tabular}
+\end{center}
+(moyra on a grid of 0.5\,m/s.)  Divergence agrees within 1.5\,\%, the onset of flutter within 7\,\%, its end within 11\,\%.  This is much closer than for the BAH wing.  The weight matters for the flutter: it delays the onset from 14.2 to 17.2\,m/s, and with the root fixed it removes the flutter almost
+exactly: the least damped pair decays with 0.006\,1/s at 20.8\,m/s, and with finer strips it is just unstable.
+
+\paragraph{Control.}  With the surfaces and sensors of the model plus the speed of the carriage, one law with constant gains for all carriage masses:
+\begin{align}
+\text{wingtip locked:}\quad \delta_{\mathrm{tab}}&=\Big(\frac{30}{U}\Big)^2\big(-0.86\,\kappa_0+0.25\,\dot h_c-0.45\,\dot h_o\big),\\
+\text{wingtip free:}\quad \delta_{\mathrm{aileron}}&=\Big(\frac{30}{U}\Big)^2\big(-0.53\,\kappa_0+0.14\,\dot h_c+0.16\,\theta+0.020\,\dot\theta\big),
+\end{align}
+with $U\ge15$\,m/s in the bracket, the bending of the root $\kappa_0$ (curvature times length of the inner wing, from the strain gauge), the upward speeds of the carriage and of the wing at the accelerometer in panel 7, and fold angle and rate from the
+encoder of the hinge.  Units m/s and rad, flap down positive; actuator of 60\,rad/s and delay of 10\,ms as in Section~\ref{sec:control}.
+\begin{center}\small
+\begin{tabular}{@{}llcccccc@{}}
+\toprule
+first instability [m/s] & $m_c/m_w$ & 0.5 & 1 & 2 & 5 & 50 & fixed\\
+\midrule
+locked & no control & 63.2 & 46.5 & 40.5 & 37.6 & 36.3 & 36.1\\
+ & \textbf{tab} & 71.7 & 67.3 & 64.2 & 61.9 & 60.4 & 60.2\\
+ & lowest of the variations & 66.0 & 62.1 & 57.6 & 54.9 & 53.2 & 53.0\\
+ & without bending signal & 67.4 & 52.9 & 44.7 & 39.6 & 36.5 & 36.1\\
+\midrule
+free & no control & 18.0 & 17.2 & 17.1 & 17.6 & 19.6 & 46.1\\
+ & \textbf{aileron} & 73.3 & 65.9 & 61.6 & 59.2 & 57.9 & 57.7\\
+ & lowest of the variations & 71.5 & 63.2 & 58.9 & 56.4 & 55.0 & 54.9\\
+\bottomrule
+\end{tabular}
+\end{center}
+Variations: delay 5 and 20\,ms, flap loads $\times0.7$ and $\times1.3$, all air loads $\times0.85$.
+\begin{itemize}
+\item \emph{How it works.}  When the wing bends up, the flap goes up and unloads the outer wing: this acts like a stiffer spar.  The speeds add damping.  With the free wingtip the encoder is indispensable: without the fold rate the wing is unstable from about 6\,m/s on, without the fold angle from 10 to 20\,m/s.
+\item \emph{Rule of Section~\ref{sec:control} confirmed.}  Without the bending signal the locked wing with fixed root diverges at 36.1\,m/s as without control: rates cannot move static divergence.
+\item \emph{Which surface.}  With the locked wingtip a search with the aileron alone reached only 44 to 51\,m/s for $m_c\ge m_w$; the tab sits further out and has the larger flap.
+\item \emph{Sensors of the tunnel model only.}  With the free wingtip the strain gauge and the encoder are enough: gains $(-0.3,\,0,\,0,\,0.15,\,0.015)$ give 53 to 63\,m/s, and at least 51\,m/s in all variations.
+\item \emph{Discretisation.}  6+4, 10+6 and 16+9 strips and more shape functions change the speeds without control by less than 0.5\,m/s (divergence, 46.5 and 55.0 at $m_c=m_w$) and the limits with control by at most 2.8\,m/s.
+\end{itemize}
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{fsw_control.png}
+\caption{Left: stable without control (light), stable with control only (dark).  Right: growth rates of all roots below 32\,rad/s.}
+\label{fig:fswcontrol}
+\end{figure}
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{fsw_gust.png}
+\caption{Exact beam, $m_c=m_w$, upward gust over 25 mean chords, flap limited to $\pm10^\circ$.}
+\label{fig:fswgust}
+\end{figure}
+
+\emph{Large deflections} (Figure~\ref{fig:fswgust}).  Without control a gust of 0.5\,m/s starts the instability: dynamic divergence grows without bound, the flutter of the free wingtip settles at $\pm37^\circ$ of fold.  With control the same gust needs 1.8$^\circ$ of tab or 0.6 to 2.1$^\circ$ of aileron.
+Gusts of 4\,m/s are brought to rest at 52\,m/s (locked, the tab touches its limit) and at 26 and 50\,m/s (free).  At 60\,m/s with free wingtip 3\,m/s still work, 4\,m/s do not: at large deflection an oscillation of about 12\,Hz builds up and the
+wing is lost after 1.6\,s.  Linear stability at 60\,m/s is therefore no guarantee for large gusts.
+
+\emph{Numerical trap.}  Fixed steps of 0.5\,ms, sufficient for the BAH wing, are too coarse with a folding wingtip: they showed the gust of 4\,m/s at 60\,m/s as recovered.  Even with 0.125\,ms the bending is wrong by 0.12 of 0.79\,rad.  \code{simulate} now uses an implicit
+method with error control; two such methods (BDF and Radau) agree within $10^{-4}$\,rad.
+
+\emph{Limits.}  No stall, no drag; perfect signals; the flap has no mass, hinge moment or rate limit, and the gaps of the printed panels are not modelled.  The control law itself has been tested on moyra's air loads only; Nastran confirms the wing without control.  A real carriage has friction, which acts like the damper of
+Section~\ref{sec:bahsupport} and favours static divergence.  The controlled flutter mode decays slowly, with 0.3 to 0.4\,1/s between 25 and 34\,m/s.
+\clearpage

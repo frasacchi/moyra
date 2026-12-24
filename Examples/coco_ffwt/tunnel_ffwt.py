@@ -59,7 +59,7 @@ def wing_masses(L, k_ea):
     return fit(m + wire), fit(m * d + wire * dw), fit(PANELS[:, 3] + m * d**2 + wire * dw**2)
 
 
-def tip_masses(k_ea):
+def tip_masses(k_ea, sweep=SWEEP):
     """Mass, centre of mass (tip axes, from the hinge point on the spar axis) and inertia of the wingtip."""
     m_tot, m_b, s_tot, s_b = 0.233, 0.060, 0.116, 0.163  # paper; spanwise distances from the hinge
     m_s = m_tot - m_b  # printed structure and hardware
@@ -67,8 +67,8 @@ def tip_masses(k_ea):
     c_h, slope = 0.1202, (0.106 - 0.1202) / 0.2316
     axis = lambda s: 0.25 * (c_h + slope * s) + k_ea * (EA - 0.25 * (c_h + slope * s))  # beam axis from the leading edge
     d_s, d_b = 0.0525 - axis(s_s), 0.20 * (c_h + slope * s_b) - axis(s_b)  # chordwise distances from the beam axis
-    R = np.array([[np.cos(SWEEP), -np.sin(SWEEP)], [np.sin(SWEEP), np.cos(SWEEP)]])  # (aft, span) to tip axes
-    x = lambda d, s: R @ [d + s * np.tan(SWEEP), s]
+    R = np.array([[np.cos(sweep), -np.sin(sweep)], [np.sin(sweep), np.cos(sweep)]])  # (aft, span) to tip axes
+    x = lambda d, s: R @ [d + s * np.tan(sweep), s]
     xs, xb = x(d_s, s_s), x(d_b, s_b)
     X = (m_s * xs + m_b * xb) / m_tot
     J = m_s / 0.2167 * np.array([[1.024e-3, 0.0], [0.0, 1.59e-4]])  # structure: chord axis, span axis
@@ -77,17 +77,20 @@ def tip_masses(k_ea):
     return m_tot, (X[0], X[1], 0.0), (J[0, 0], J[1, 1], J[0, 0] + J[1, 1], J[0, 1], 0.0, 0.0)
 
 
-def tunnel_model(n_theta=5, n_psi=3, n_phi=3, n_wing=10, n_tip=6, locked=False, zeta=0.0045, k_ea=1.0):
+def tunnel_model(n_theta=5, n_psi=3, n_phi=3, n_wing=10, n_tip=6, locked=False, zeta=0.0045, k_ea=1.0, sweep=SWEEP, carriage=None):
     """:class:`~moyra.multibody.aero.AeroelasticSystem` of the tunnel model; ``zeta``: modal structural damping ratio (Table 3: 0.45 %).
 
     ``k_ea``: 1 for the leading edge parallel to the spar, as built (beam axis from 0.25 c at the root to 0.37 c at the hinge), 0 for the axis at
     0.25 c along the whole span.  The masses keep their distance from the leading edge.
     ``n_wing, n_tip``: strips, graded towards the hinge and the tip.
+    ``sweep``: of wing and wingtip [rad], positive aft; ``-SWEEP`` is the same wing swept forward, with chords, masses and the flare of the hinge relative to the flow unchanged.
+    ``carriage``: mass [kg] of a carriage that carries the root and slides without friction normal to the wing (coordinate ``plunge``); ``None``: root fixed.
 
     The 11 Hz instability needs three chordwise functions: with ``n_psi=2`` it does not disappear again at higher airspeeds.
     """
     lumps = {name: xi for name, (xi, _) in BALLAST.items()} | {"hinge": 1.0}
-    ae = ffwt_aeroelastic(*graded_strips(n_wing, n_tip, 0.2316 / 0.926), n_theta=n_theta, n_psi=n_psi, n_phi=n_phi, locked=locked, distributed=True, cg=True, masses=lumps)
+    ae = ffwt_aeroelastic(*graded_strips(n_wing, n_tip, 0.2316 / 0.926), n_theta=n_theta, n_psi=n_psi, n_phi=n_phi, locked=locked, distributed=True, cg=True, masses=lumps,
+                          **({} if carriage is None else dict(support=("plunge",), support_spring=True)))
     E, G, rho_al, t = 72e9, 72e9 / 2.66, 2810.0, 4e-3
     L = 0.926 / np.cos(SWEEP)
     width = lambda x: 0.050 - 0.016 * x
@@ -102,12 +105,16 @@ def tunnel_model(n_theta=5, n_psi=3, n_phi=3, n_wing=10, n_tip=6, locked=False, 
     ae.system.set_distribution("wing_R", rho=rho, EIx=lambda x: E * width(x) * t**3 / 12, EIz=lambda x: E * t * width(x) ** 3 / 12,
                                GJ=lambda x: G * width(x) * t**3 / 3 * (1 - 0.63 * t / width(x)),
                                Irot=[lambda x: 0.02 * I_pitch(x), I_pitch, I_pitch], Xcg=[lambda x: np.cos(SWEEP) * S(x) / rho(x), zero, zero])
-    m_f, X_f, I_f = tip_masses(k_ea)
-    ae.set_values(L_w=L, L_f=0.2316 / np.cos(SWEEP), c_root=0.177, c_hinge=0.1202, c_tip=0.106, x_ea=0.25, k_ea=k_ea, Sweep_w=-SWEEP, Sweep_f=-SWEEP,
+    m_f, X_f, I_f = tip_masses(k_ea, sweep)
+    ae.set_values(L_w=L, L_f=0.2316 / np.cos(SWEEP), c_root=0.177, c_hinge=0.1202, c_tip=0.106, x_ea=0.25, k_ea=k_ea, Sweep_w=-sweep, Sweep_f=-sweep,
                   Lambda=-FLARE, g_v=(0, 1, 0), m_f=m_f, X_f=X_f, I_f=I_f, m_hinge=HINGE, X_hinge=(0.015, 0, 0),
                   **{f"m_{b}": 0.060 for b in BALLAST}, **{f"I_{b}": (0.0, 0.060 * d**2, 0.060 * d**2) for b, (_, d) in BALLAST.items()})
+    if carriage is not None:
+        ae.set_values(m_b=carriage, I_b=(1.0, 1.0, 1.0, 0, 0, 0), k_plunge=1e8, d_plunge=0.0)  # held: the damping belongs to the modes of the wing with fixed root
     if zeta:
-        ae.set_modal_damping(zeta)
+        ae.set_modal_damping(zeta, weightless=False)
+    if carriage is not None:
+        ae.set_values(k_plunge=0.0)
     return ae
 
 

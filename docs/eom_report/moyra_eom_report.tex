@@ -1601,6 +1601,8 @@ without the outboard speed & 733 & 838 & 929 & 976 & 1004 & 1005\\
 
 \emph{Limits.}  The model is incompressible, although 1133\,ft/s is already above the speed of sound at sea level.  The aileron has no mass, no hinge moment and no rate limit, the signals are perfect.  The largest uncertainty is the wing itself: Nastran has flutter of the held wing at 1140 instead of 1574\,ft/s, and this law has not been tested on Nastran's model.  Control also moves a failure from the structure to the control system: above 1133\,ft/s the aircraft is lost if it stops.
 
+\input{forward_sweep}
+
 \subsection{Lifting line against doublet lattice}
 \label{sec:dlm}
 \begin{incode}

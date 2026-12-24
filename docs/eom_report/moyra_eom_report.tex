@@ -1552,6 +1552,55 @@ dynamic divergence & 1837.1\,ft/s, 9.8\,rad/s & slow mode & $+0.215$ & $+0.35$\,
 
 \paragraph{Checks.}  All boundaries of the four support maps agree with plain eigenvalues of the Python model within 0.11\,ft/s, and no boundary between 160 and 2600\,ft/s is missing (33 values of each property).  The boundaries over the mass were checked in the same way at seven masses.  The onsets of divergence in Nastran lie between 1\,\% above and 15\,\% below those of moyra and show the same trends.
 
+\subsection{Can feedback remove flutter and dynamic divergence?}\label{sec:control}
+\begin{incode}
+\code{Examples/bah\_wing/control.py}: aileron of the published wing (74 to 97.4\,\% of the span, last quarter of the chord), actuator of second order with 60\,rad/s, delay of 10\,ms.  \code{AeroelasticSystem.rhs(X, flap=(incidence, moment))} adds the flap; \code{flap\_coefficients} gives its thin-airfoil loads, $\partial\alpha/\partial\delta=T_{10}/\pi=0.609$ and $c_{m\delta}=-(T_4+T_{10})/2=-0.650$ about the quarter chord.
+\end{incode}
+
+Yes, in this model, with one aileron and one law for every fuselage mass:
+\begin{equation}
+\delta=\Big(\frac{1500}{U}\Big)^2\big(0.643\,\theta_o-0.00487\,\dot h_f-0.00577\,\dot h_o\big),\qquad U\ge1000\ \text{ft/s in the bracket},
+\end{equation}
+with the flap angle $\delta$ (down positive), the twist $\theta_o$ and the upward speed $\dot h_o$ of the beam axis at 79\,\% of the span and the upward speed $\dot h_f$ of the fuselage, in m/s and rad.  The factor keeps the loads per signal constant, because they grow with $U^2$.
+\begin{center}\small
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+first instability [ft/s], mass & 0.35 & 1 & 3 & 10 & $10^3$ & held\\
+\midrule
+no control: flutter & 927 & 1133 & 1351 & 1492 & 1573 & 1574\\
+no control: divergence & -- & 1997 & 1832 & 1753 & 1715 & 1715\\
+\textbf{with control} & 2082 & 2082 & 1990 & 1879 & 1836 & 1836\\
+\midrule
+without the twist signal & 1810 & 1808 & 1805 & 1755 & 1702 & 1702\\
+without the speed of the fuselage & 1556 & 1710 & 1785 & 1827 & 1828 & 1826\\
+without the outboard speed & 733 & 838 & 929 & 976 & 1004 & 1005\\
+\bottomrule
+\end{tabular}
+\end{center}
+(Last three rows interpolated between steps of 25\,ft/s.)
+
+\emph{What the signals do.}  The vertical speeds damp: when the wing moves up the flap goes up and takes lift away.  The twist signal stiffens: when the wing twists nose up the flap goes \emph{down}.  This adds lift, but also a nose-down moment that turns the wing back, and on this soft wing the moment wins.  Alone it moves static divergence of the held wing from 1715 to 1840\,ft/s, with the moment only to 1905; with the lift only it would lower it to 1630.
+
+\emph{What rate signals cannot do.}  Static divergence of the held wing is one real root that crosses zero.  Signals that vanish in a steady state (rates, accelerations, anything behind a high-pass filter) leave $\det A$ unchanged, and with it the odd number of positive real roots: \emph{no} such law can stabilise it.  Of 2000 random laws with rates only, 480 are stable at 1700\,ft/s and none at 1750.  Dynamic divergence is a \emph{pair}, so this obstacle does not exist with a free fuselage: without the twist signal the law still removes flutter completely and is stable up to 1808\,ft/s at the published mass.  But the heavier the fuselage, the closer the pair comes to the single root, and the more a position signal is needed.  This agrees with the literature, where the divergence tendency of forward swept wings is controlled by a surface commanded by displacement \cite{Noll}, there for a wing that is clamped, free in pitch, and free in pitch and plunge.
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{bah_control.png}
+\caption{Left: stable without control (light), stable with control only (dark).  Thin lines: end of flutter and end of the slow oscillation without control.  Right: growth rates without (lines) and with control (dots, roots below 45\,rad/s).}
+\label{fig:bahcontrol}
+\end{figure}
+
+\emph{Robustness.}  The gains are the result of a search that demands a decay of 0.3\,1/s up to 1800\,ft/s for all masses at once, with $\pm30\,\%$ flap loads and 5 to 20\,ms of delay.  A law tuned for exactly the assumed flap and delay reaches 2000\,ft/s for all masses, but with 20\,ms it is unstable from 520 to 620\,ft/s on for every mass but the published one.  The robust law keeps its limits within 31\,ft/s for delays from 1 to 30\,ms; with 0.7 and 1.3 times the flap loads the lowest limit of all masses is 1801 and 1852\,ft/s, at the published mass 2085 and 1903.  At 1800\,ft/s the gain of the loop may still change by a factor of 0.73 to 1.57 and the phase by 21$^\circ$, which is little; at 1500\,ft/s by 0.6 to 2.9 and 38$^\circ$.  Three other discretisations (8, 20 and 24 strips) give the same limits within 32\,ft/s.
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{bah_gust.png}
+\caption{Exact beam, 1800\,ft/s, fuselage ten times as heavy as published: without control flutter and dynamic divergence are both unstable.  Upward gust over 25 mean chords; flap limited to $\pm10^\circ$.}
+\label{fig:bahgust}
+\end{figure}
+
+\emph{Large deflections} (Figure~\ref{fig:bahgust}).  After a gust of 10\,ft/s 0.6$^\circ$ of flap are enough.  Gusts of 60 and 80\,ft/s are brought to rest with 4.6 and 9.5$^\circ$; with 100\,ft/s the twist passes 20$^\circ$.  The model has no stall, so gusts above about 60\,ft/s (twist 10$^\circ$) are beyond its validity.  The time step matters: with 2\,ms instead of 0.5\,ms the chordwise modes blow up numerically and the gust of 80\,ft/s seems to be lost.
+
+\emph{Limits.}  The model is incompressible, although 1133\,ft/s is already above the speed of sound at sea level.  The aileron has no mass, no hinge moment and no rate limit, the signals are perfect.  The largest uncertainty is the wing itself: Nastran has flutter of the held wing at 1140 instead of 1574\,ft/s, and this law has not been tested on Nastran's model.  Control also moves a failure from the structure to the control system: above 1133\,ft/s the aircraft is lost if it stops.
+
 \subsection{Lifting line against doublet lattice}
 \label{sec:dlm}
 \begin{incode}
@@ -1699,6 +1748,7 @@ D13 & \code{symbolic\_model.py}, \code{\_gen\_cxx} & uses the undefined names \c
 \bibitem{Chaudhary1} H.\ Chaudhary, S.\,K.\ Saha, \emph{Dynamics and Balancing of Multibody Systems}, Lecture Notes in Applied and Computational Mechanics 37, Springer, 2009.
 \bibitem{Billingsley} J.\ Billingsley, \emph{Essentials of Dynamics and Vibrations}, 2nd ed., Springer, 2025.
 \bibitem{UK92} F.\,E.\ Udwadia, R.\,E.\ Kalaba, A new perspective on constrained motion, \emph{Proc.\ R.\ Soc.\ Lond.\ A} 439, 407--410, 1992.
+\bibitem{Noll} T.\,E.\ Noll, F.\,E.\ Eastep, R.\,A.\ Calico, Active suppression of aeroelastic instabilities for forward swept wings, AFWAL-TR-84-3002, Air Force Wright Aeronautical Laboratories, 1983.
 \bibitem{Howcroft2018} C.\ Howcroft, R.\,G.\ Cook, S.\,A.\ Neild, M.\,H.\ Lowenberg, J.\,E.\ Cooper, E.\,B.\ Coetzee, On the geometrically exact low-order modelling of a flexible beam: formulation and numerical tests, \emph{Proc.\ R.\ Soc.\ A} 474, 2018, doi:10.1098/rspa.2018.0423.
 \bibitem{Howcroft2019} C.\ Howcroft, S.\,A.\ Neild, M.\,H.\ Lowenberg, J.\,E.\ Cooper, Efficient aeroelastic beam modelling and the selection of a structural shape basis, \emph{Int.\ J.\ Non-Linear Mech.} 112, 73--84, 2019.
 \bibitem{MBDynMan} MBDyn technical manual, \code{manual/tecman/*.tex}, local checkout \code{gitDev/mbdyn}; Wallrapp's stress-stiffening reference and the integrator papers are cited there.

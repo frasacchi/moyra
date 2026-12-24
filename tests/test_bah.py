@@ -109,3 +109,25 @@ def test_pk_method_is_right_at_the_onset_only():
     k = np.flatnonzero((pk.real[:-1] < 0) & (pk.real[1:] >= 0))
     assert k.size == 1 and np.isclose(np.interp(0, pk.real[k[0] : k[0] + 2], U[k[0] : k[0] + 2]), af.onset((232.9, 7.29), 1.0, x)[0], atol=0.1)
     assert abs(pk[60] - exact[60]) < 0.05 and exact[-1].real < -10
+
+
+def test_aileron_control():
+    """Thin-airfoil flap; the law of ``control.py`` removes flutter and dynamic divergence; rate signals alone cannot remove static divergence of the held wing."""
+    from moyra.multibody.aero import flap_coefficients
+    import control as c
+
+    np.testing.assert_allclose(flap_coefficients(0.25), (0.6090, -0.6495), atol=1e-4)  # Theodorsen T10/pi, -(T4 + T10)/2 with the hinge at half a semichord
+    np.testing.assert_allclose(flap_coefficients(1.0), (1.0, 0.0), atol=1e-12)  # the whole airfoil turns
+    w = c.Wing()
+    X = 1e-3 * np.random.default_rng(0).standard_normal(w.ae.nX)
+    zero = [np.zeros(w.N), np.zeros(w.N)]
+    np.testing.assert_array_equal(w.ae.rhs(X, U_inf=300.0), w.ae.rhs(X, U_inf=300.0, flap=zero))
+    U = np.arange(1000.0, 2201.0, 50.0)
+    for mass, onset, limit in ((1.0, 1133, 2082), (10.0, 1492, 1879), (np.inf, 1574, 1836)):
+        assert abs(c.first_unstable(U, w.roots(U, mass, 0 * c.LAW)) - onset) < 20
+        assert abs(c.first_unstable(U, w.roots(U, mass)) - limit) < 35  # steep: straight line between coarse steps
+    F, G, H = w.loop(np.array([1650.0, 1800.0]), np.inf)
+    det = [np.linalg.slogdet(-(F - np.einsum("ki,j->kij", G, np.array(g) @ H))) for g in ((0, 0, 0, 0), (0, 0.02, 0, 0.01), (-1.0, 0, 0, 0))]
+    np.testing.assert_allclose(det[0].logabsdet, det[1].logabsdet, rtol=1e-9)  # steady state unchanged by rates ...
+    assert list(det[0].sign) == list(det[1].sign) == [1, -1]  # ... one positive real root above 1715 ft/s remains
+    assert list(det[2].sign) == [1, 1]  # the twist signal removes it

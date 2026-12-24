@@ -213,8 +213,18 @@ def influence_matrix(ez, Pm, Pn, u, image=True):
     return A
 
 
-def lifting_line(k, xa, D, image=True, induced=True):
+def flap_coefficients(E):
+    """Trailing-edge flap with the chord fraction ``E``, thin airfoil in steady flow: incidence per flap angle and moment coefficient about the quarter chord per flap angle
+    (flap down positive: more lift, nose-down moment).  ``T_10/pi`` and ``-(T_4 + T_10)/2`` of Theodorsen."""
+    h = np.arccos(1.0 - 2.0 * E)
+    return (h + np.sin(h)) / np.pi, -0.5 * np.sin(h) * (1.0 + np.cos(h))
+
+
+def lifting_line(k, xa, D, image=True, induced=True, flap=None):
     """Strip loads and state derivatives.  ``k``: dict of the kinematic arrays (leading axis ``K``), ``xa``: ``(K, 3 N)``.
+
+    flap : ``(incidence, moment coefficient about the quarter chord)`` of a deflected flap on every strip, ``(N,)`` or ``(K, N)``.  The lift takes part in the
+    induced flow and in the lag of the wing; the loads from the flap rate and acceleration are left out.
 
     Returns ``(F, M, xa_dot, extra)``: normal force and moment about the beam axis of every strip, ``(K, N)``.
     """
@@ -227,6 +237,8 @@ def lifting_line(k, xa, D, image=True, induced=True):
         A = influence_matrix(k["ez"], k["Pm"], k["Pn"], k["u"], image)
         w = np.einsum("kjn,nm,km->kj", A, D, G) * k["u"][:, :1]
     alpha = np.arctan(k["vz"] / vx) + w / vx  # vx > 0
+    if flap is not None:
+        alpha = alpha + flap[0]
     beta2 = 1.0 - V2 / k["a"] ** 2
     lag = beta2 * vx / b
     a_eff = PHI_0 * alpha + lag * (M_I[0] * N_I[0] * x1 + M_I[1] * N_I[1] * x2)
@@ -235,6 +247,8 @@ def lifting_line(k, xa, D, image=True, induced=True):
     q = 0.5 * k["rho"] * V2 * c * k["ds"]
     F = q * (cn_a * a_eff + np.pi * red)
     M = -q * c * np.pi / 2 * red + (k["xle"] - 0.25 * c) * F
+    if flap is not None:
+        M = M + q * c * flap[1]
     return F, M, x_dot, dict(alpha=alpha, a_eff=a_eff, w=w)
 
 
@@ -292,15 +306,15 @@ class AeroelasticSystem:
             k = dict(zip(self._names, self._fun[False](X[: 2 * self.nz], P)))
         return {n: (v[:, :, 0] if n not in ("M", "A", "S", "QF", "QM", "ez", "Pm", "Pn") else v) for n, v in k.items()}
 
-    def rhs(self, X, work=False, **over):
+    def rhs(self, X, work=False, flap=None, **over):
         """``F(X)`` for one state or for ``K`` states in columns; ``over``: parameter values, scalars or one per column.
 
-        ``work``: append two rows, the power of the air loads and of the structural damping (see :meth:`power`)."""
+        ``work``: append two rows, the power of the air loads and of the structural damping (see :meth:`power`).  ``flap``: see :func:`lifting_line`."""
         X = np.asarray(X)
         single = X.ndim == 1
         X = X[:, None] if single else X
         k = self.terms(X, **over)
-        F, Mo, xa_dot, _ = lifting_line(k, X[2 * self.nz :].T, self.aero.D, self.aero.image, self.aero.induced)
+        F, Mo, xa_dot, _ = lifting_line(k, X[2 * self.nz :].T, self.aero.D, self.aero.image, self.aero.induced, flap)
         zd = X[self.nz : 2 * self.nz].T
         Q = k["Q"] - k["f"] + np.einsum("kij,kj->ki", k["QF"], F) + np.einsum("kij,kj->ki", k["QM"], Mo)
         Q[:, self.iv] -= zd[:, self.iz] @ self.C_s.T

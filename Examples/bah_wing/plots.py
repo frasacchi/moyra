@@ -176,7 +176,7 @@ def map_(f):
     r = np.linspace(0.02, 1.7, 300)
     order = lambda c: np.argsort(c["r"])
     lo, hi = (np.interp(r, c["r"][order(c)], c["U"][order(c)]) for c in (m["birth"], m["end"]))
-    ax.fill_betweenx(r, lo, hi, color="#1baf7a", alpha=0.10, lw=0)
+    ax.fill_betweenx(r, lo, hi, color=BLUE, alpha=0.09, lw=0)  # not green: green means stable in the maps of maps.py
     ax.plot(m["birth"]["U"], m["birth"]["r"], color=BLUE, lw=2.2)
     ax.plot(m["end"]["U"], m["end"]["r"], color=BLUE, lw=2.2)
     ax.plot(h["dynamic"]["U"], h["dynamic"]["r"], color=ORANGE, lw=2.6)
@@ -195,7 +195,8 @@ def map_(f):
     ax.text(1960, 0.80, "dynamic\ndivergence", color="#b8481a", ha="left", va="center")
     ax.text(1078, 1.20, "flutter\nstarts", color=INK, ha="left", va="center")
     ax.text(2170, 0.52, "flutter\nends", color="#b8481a", ha="left", va="center")
-    ax.text(1590, 0.60, "slow pair\noscillates", color="#0d7a53", ha="center", va="center")
+    ax.text(1590, 0.60, "slow pair\noscillates,\ndamped", color=BLUE, ha="center", va="center")
+    ax.text(2330, 0.80, "slow pair\noscillates,\ngrows", color=BLUE, ha="left", va="center")
     ticks = ((0, "∞"), (np.sqrt(0.1), "10"), (np.sqrt(1 / 3), "3"), (1, "1  (published)"), (np.sqrt(2), "0.5"), (np.sqrt(1 / 0.35), "0.35"))
     ax.set_yticks([t for t, _ in ticks], [t for _, t in ticks])
     ax.set(xlim=(800, 2900), ylim=(0, 1.72), xlabel="airspeed [ft/s]", ylabel="fuselage mass / published mass   (axis linear in 1/√mass)")

@@ -1,7 +1,7 @@
 """How firmly is the fuselage held?  Maps of stability over the airspeed and the mass, spring or damper of the fuselage, all curves from coco_bah.m.
 
     python maps.py             # all
-    python maps.py mass airfoils limit plunge pitch vgf origin
+    python maps.py mass axes airfoils limit plunge pitch vgf origin
 """
 import sys
 
@@ -286,6 +286,43 @@ def mass():
     sx.text(-7.3, 10.9, "damped", color=LEAF)
     sx.text(10.3, 10.9, "grows: unstable", color=INK, ha="right")
     return fig, (ax, fx, sx)
+
+
+def axes():
+    """The same map of the BAH wing on two axes: linear in 1/sqrt(mass), as bah_map in plots.py, and logarithmic."""
+    fig, axs = plt.subplots(1, 2, figsize=(15.0, 7.6), layout="constrained")
+    f = straight()
+    flutter, slow, second, birth, ends = wing_curves()
+    lim, xlim = (-0.46, TOP), (800, 3050)
+    z = Limits(flutter, slow, ends, second, f)
+    for ax, title in zip(axs, ("axis of bah_map: linear in $1/\\sqrt{\\mathrm{mass}}$", "axis of bah_mass: logarithmic")):
+        if ax is axs[0]:
+            ax.set_yscale("function", functions=(lambda L: -(10.0 ** (-np.asarray(L) / 2)), lambda y: -2 * np.log10(np.maximum(-np.asarray(y), 1e-9))))
+        colour_map(ax, z, xlim)
+        boundaries(ax, z, slow, flutter, ends, f.UD, xlim, lim)
+        ax.plot(second["U"], second["L"], color=INK, lw=2.0, ls=(0, (5, 2)))
+        ax.plot(birth["U"], birth["L"], color=BLUE, lw=1.6, ls=(0, (4, 2)))
+        log_axis(ax, *lim, "fuselage mass / published mass")
+        ax.set(title=title, xlabel="airspeed [ft/s]")
+    t = (0.35, 0.5, 1, 3, 10, 100, 10**TOP)
+    axs[0].yaxis.set_major_locator(FixedLocator(np.log10(t)))
+    axs[0].yaxis.set_minor_locator(FixedLocator([]))
+    axs[0].set_yticklabels([f"{m:g}" for m in t[:-1]] + [f"$10^{TOP}$"])
+    axs[1].set_ylabel("")
+    for ax, k in zip(axs, (0, 1)):
+        for text, x, y, colour in (
+            ("stable", 1130, (30, 3e4), LEAF),
+            ("only flutter", 1560, (1.0, 1.0), INK),
+            ("flutter +\ndynamic\ndivergence", 2045 if k == 0 else 1955, (1.75, 5.0), RUST),
+            ("only dynamic\ndivergence", 2440, (0.9, 1.2), RUST),
+            ("only static divergence", 2470, (9.5, 3e3), VIOLET),
+            ("slow pair is born\n(damped)", 1020 if k == 0 else 1230, (3.3, 90), BLUE),
+        ):
+            word(ax, text, (x, y[k]), colour, "center")
+        note(ax, "flutter + static divergence", ((1880, 60), (1850, 2e4))[k], ((2470, 32), (2470, 2e4))[k], VIOLET, "center")
+    fig.legend(handles=legend(axs[0], True).legend_handles, loc="outside lower center", ncols=5, handlelength=2.6, handleheight=1.3)
+    axs[0].get_legend().remove()
+    return fig, axs
 
 
 def airfoils():
@@ -573,6 +610,6 @@ def vgf():
 
 
 if __name__ == "__main__":
-    for step in sys.argv[1:] or ["mass", "airfoils", "limit", "plunge", "pitch", "vgf", "origin"]:
-        fig, axs = {"mass": mass, "airfoils": airfoils, "limit": limit, "plunge": plunge, "pitch": pitch, "vgf": vgf, "origin": origin}[step]()
+    for step in sys.argv[1:] or ["mass", "axes", "airfoils", "limit", "plunge", "pitch", "vgf", "origin"]:
+        fig, axs = {"mass": mass, "axes": axes, "airfoils": airfoils, "limit": limit, "plunge": plunge, "pitch": pitch, "vgf": vgf, "origin": origin}[step]()
         save(fig, f"bah_{step}")

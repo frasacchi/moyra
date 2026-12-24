@@ -1534,6 +1534,14 @@ dynamic divergence & 1837.1\,ft/s, 9.8\,rad/s & slow mode & $+0.215$ & $+0.35$\,
 \label{fig:bahvgf}
 \end{figure}
 
+\paragraph{The same from moyra, with a very light fuselage.}  Figure~\ref{fig:bahmoyra} compares 0.35 times the published mass with the published one.  With the light fuselage \emph{one} mode does everything: torsion becomes unstable at 927\,ft/s and is never damped again; its frequency falls from 21\,rad/s to zero at 2998\,ft/s, while its growth rate rises steeply from about 2200\,ft/s on.  Wing bending comes closest to instability at 2202\,ft/s ($-1.4$\,1/s) and turns back.  With the published fuselage the two exchange their roles: bending crosses zero (1997\,ft/s) and becomes dynamic divergence, torsion turns back (2212\,ft/s).  In between lies point B of Figure~\ref{fig:bahmap}, where both pairs of roots coincide.  Nastran confirms this for 0.35 times the mass: torsion becomes unstable at 908.5\,ft/s and stays so, and bending never does.  Beyond that it shows a mode of 63\,rad/s that is unstable between 2082 and 2454\,ft/s, which moyra does not have.
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{bah_moyra.png}
+\caption{Frequency, damping and growth rate from moyra.  Circles: zero damping or end of the oscillation; dotted: two real roots.  The motion of the fuselage is damped too strongly for the scale of $g$.  Left, the change of colour is gradual, because nothing crosses zero there.}
+\label{fig:bahmoyra}
+\end{figure}
+
 \paragraph{Which mode becomes dynamic divergence?}  Nastran prints one continuous line from wing bending to dynamic divergence, even with ten times the mass, where moyra has two separate motions (Section~\ref{sec:bah}).  The airfoil decides, because its exact loads are known (Figure~\ref{fig:bahorigin}, left).  The p-k method again connects bending with dynamic divergence and finds the right onset, 230.8\,ft/s.  With exact loads bending is damped out, and a separate slow pair becomes unstable at the same speed.  The p-k method uses the loads of an undamped oscillation; it is exact on the imaginary axis and unreliable at strong damping.  Hence: \emph{trust its onsets, not the origin of its modes}.
 
 \begin{figure}[ht]

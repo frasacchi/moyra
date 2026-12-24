@@ -1,13 +1,13 @@
 """How firmly is the fuselage held?  Maps of stability over the airspeed and the mass, spring or damper of the fuselage, all curves from coco_bah.m.
 
     python maps.py             # all
-    python maps.py mass axes airfoils limit plunge pitch vgf origin
+    python maps.py mass axes airfoils limit plunge pitch vgf moyra origin
 """
 import sys
 
 import matplotlib.patheffects as pe
 import numpy as np
-from matplotlib.colors import ListedColormap
+from matplotlib.colors import LinearSegmentedColormap, ListedColormap
 from matplotlib.patches import Patch
 from matplotlib.ticker import FixedLocator
 
@@ -20,7 +20,7 @@ HALO = [pe.withStroke(linewidth=3, foreground="w")]
 plt.rcParams.update({"hatch.color": "#8a8a8a", "hatch.linewidth": 0.5})
 # MSC Nastran, doublet lattice 24 x 12 boxes, all boxes splined: property/reference and airspeeds [ft/s] at which a mode becomes unstable or stable again
 NASTRAN = dict(
-    mass=((1, 987.8), (3, 1068.9), (10, 1115.6), (100, 1137.1), (1e4, 1139.6), (1e6, 1139.6), (1, 1836.8), (3, 1703.8), (10, 1650.0), (100, 1628.0), (1e6, 1624.9), (1, 2040.6), (3, 2146.6), (10, 2209.6), (100, 2242.1), (1e4, 2246.2), (1e6, 2246.2)),
+    mass=((0.35, 908.5), (1, 987.8), (3, 1068.9), (10, 1115.6), (100, 1137.1), (1e4, 1139.6), (1e6, 1139.6), (1, 1836.8), (3, 1703.8), (10, 1650.0), (100, 1628.0), (1e6, 1624.9), (1, 2040.6), (3, 2146.6), (10, 2209.6), (100, 2242.1), (1e4, 2246.2), (1e6, 2246.2)),
     plunge_spring=((1 / 4, 980.6), (1, 952.9), (4, 807.1), (1 / 4, 1625.6), (1, 1625.8), (4, 1626.0), (1 / 4, 1920.7), (1 / 4, 1988.7), (10, 1238.4), (10, 1626.0), (40, 1157.6), (40, 1626.0), (40, 2264.3)),
     plunge_damper=((1 / 4, 992.5), (2 / 3, 1003.4), (1.5, 1031.2), (4, 1089.7), (1 / 4, 1921.9), (2 / 3, 2051.0), (1.5, 2025.5), (1 / 4, 2089.0), (2 / 3, 2186.0), (1.5, 2330.8), (4, 2394.6)),
     pitch_spring=((1 / 3, 222.9), (1, 394.1), (3, 697.7), (9, 1434.7), (1 / 9, 1010.8), (1 / 3, 1011.0), (1, 1011.5), (3, 1013.3), (9, 1020.9), (30, 897.9), (30, 1156.7), (30, 1791.9), (300, 986.4), (300, 1833.3)),
@@ -609,7 +609,86 @@ def vgf():
     return fig, axs
 
 
+def moyra():
+    """Frequency, damping and growth rate of moyra over the airspeed: fuselage 0.35 times as heavy as published, and as published."""
+    f = straight()
+    flutter, loop, second, birth, ends = wing_curves()
+    z = Limits(flutter, loop, ends, second, f, n=1293)
+    fig, axs = plt.subplots(3, 2, figsize=(15.0, 11.5), layout="constrained", sharex=True, sharey="row", height_ratios=(1.25, 1, 1))
+    PINK = "#b0307f"
+    marks = {0.35: ((908.5, "torsion"), (2553.6, "third")), 1: ((988.9, "torsion"), (1837.1, "bending"), (2036.5, "torsion"), (2558.8, "third"))}
+    for (w, g, s), m in zip(axs.T, (0.35, 1)):
+        x = np.log10(max(m, 0.351))
+        i = int(np.argmin(abs(z.lev - x)))
+        go = lambda s0, u: f.follow(s0, u, 1 / m)
+        near = lambda u, s0: (lambda l: l[np.argmin(abs(l - s0))])(f.roots(u, 1 / m))
+        U = np.arange(100.0, 3051.0, 1.0)
+        UE, root = at_mass(ends, 10**x, "root")[0]
+        modes = {"torsion": (INK, 2.8, U, go(near(100.0, 23.3j), U)), "bending": (ORANGE, 2.8, U, go(near(100.0, (18.1 if m < 1 else 16.45) * 1j), U))}
+        lo = 100.0 if m < 1 else at_mass(birth, m, "root")[0][0] + 0.5
+        start = near(925.0, -4.58 + 1.3j if m < 1 else -4.04 + 0.39j)
+        modes["slow"] = (BLUE, 2.0, *both_ways(lambda u: go(start, u), 925.0, lo, 3051, 1.0))
+        start = near(2700.0, -3.95 + 48.65j if m < 1 else -2.84 + 43.94j)
+        modes["third"] = (PINK, 2.0, *both_ways(lambda u: go(start, u), 2700.0, 1500, 3051, 1.0))
+        diverges = "torsion" if m < 1 else "bending"
+        a = (z.f0[i], z.f1[i], z.d0[i], UE, z.second[i])
+        for ax in (w, g, s):  # the colours of the map
+            ax.axvspan(100, a[0], color=STABLE, lw=0, zorder=0)
+            ax.axvspan(a[0], a[2], color=FLUTTER, lw=0, zorder=0)
+            ax.axvspan(a[2], a[3], color=DYNAMIC, lw=0, zorder=0)
+            if m < 1:  # one and the same mode, nothing crosses zero here: gradual change
+                blend = LinearSegmentedColormap.from_list("", [FLUTTER, DYNAMIC])
+                ax.pcolormesh(np.linspace(a[2] - 250, a[2] + 250, 101), [0, 1], np.linspace(0, 1, 100)[None], cmap=blend, transform=ax.get_xaxis_transform(), zorder=0.1, rasterized=True)
+            ax.axvspan(a[3], 3050, color=REAL, lw=0, zorder=0)
+            ax.grid(False)
+        for name, (colour, lw, u, r) in modes.items():
+            pair = (r.imag > 1e-3) & ~((name == diverges) & (u > UE))
+            nan = lambda q: np.where(pair, q, np.nan)
+            w.plot(u, nan(r.imag), color=colour, lw=lw)
+            g.plot(u, nan(2 * r.real / np.maximum(r.imag, 1e-9)), color=colour, lw=lw)
+            s.plot(u, nan(r.real), color=colour, lw=lw)
+            for j in np.flatnonzero(((r.real[:-1] < 0) != (r.real[1:] < 0)) & pair[1:] & pair[:-1]):
+                U0 = u[j] - r.real[j] / (r.real[j + 1] - r.real[j]) * (u[j + 1] - u[j])
+                for ax, y in ((w, r.imag[j]), (g, 0), (s, 0)):
+                    ax.plot(U0, y, "o", ms=7.5, mfc="w", mec=colour, mew=2, zorder=6)
+                g.annotate(f"{U0:.0f}", (U0, 0), (0, -14 if r.real[j] < 0 else 14), textcoords="offset points", ha="center", va="center", color=colour, fontweight="bold", fontsize=9, path_effects=HALO, zorder=7)
+                print(f"{m} x: {name} {'becomes unstable' if r.real[j] < 0 else 'is damped again'} at {U0:.1f} ft/s, {r.imag[j]:.2f} rad/s")
+            if name == "bending" and m < 1:
+                v = (u > 1700) & (u < 2600)
+                j = np.argmax(np.where(v, r.real, -99))
+                print(f"{m} x: bending is closest to instability at {u[j]:.0f} ft/s: {r[j]:.2f}")
+        # after the pair has split: two growing real roots
+        u = np.arange(UE + 0.5, 3050.0, 0.5)
+        split = np.array([np.sort((lambda l: l[(abs(l.imag) < 1e-6) & (l.real > 1e-6)].real)(f.roots(v, 1 / m)))[-2:] for v in u])
+        colour = modes[diverges][0]
+        s.plot(np.r_[UE, u], np.r_[root, split[:, 0]], ":", color=colour, lw=2.6)
+        s.plot(np.r_[UE, u], np.r_[root, split[:, 1]], ":", color=colour, lw=2.6)
+        w.plot([UE, 3050], [0, 0], ":", color=colour, lw=2.6, clip_on=False)
+        for ax, y in ((w, 0), (s, root)):
+            ax.plot(UE, y, "o", ms=7.5, mfc="w", mec=BLUE, mew=2, zorder=6, clip_on=False)
+        w.annotate(f"{UE:.0f}: oscillation ends", (UE, 0), (-10, 9), textcoords="offset points", ha="right", color=BLUE, fontweight="bold", fontsize=9, path_effects=HALO)
+        print(f"{m} x: oscillation ends at {UE:.1f} ft/s")
+        g.plot([v for v, _ in marks[m]], [0] * len(marks[m]), "s", ms=6.5, mfc="w", mec=GREEN, mew=1.7, zorder=5, label="Nastran: damping crosses zero")
+        for ax in (g, s):
+            ax.axhline(0, color=INK, lw=0.9)
+        w.set_title(f"fuselage {m} times as heavy as published" if m < 1 else "fuselage as published")
+        s.set_xlabel("airspeed [ft/s]")
+    axs[0, 0].set(ylabel="frequency [rad/s]", ylim=(0, 50), xlim=(100, 3050))
+    axs[1, 0].set(ylabel="damping $g = 2\\,$growth/frequency\n(above zero: unstable)", ylim=(-1.5, 1.5))
+    axs[2, 0].set(ylabel="growth rate [1/s]", ylim=(-12, 16))
+    axs[1, 0].legend(loc="lower left")
+    for col, t in ((0, (("wing torsion", (250, 25.0), INK), ("wing bending", (250, 14.5), RUST), ("up and down of the fuselage", (250, 3.0), BLUE), ("third mode", (2050, 44.5), PINK))), (1, (("wing torsion", (250, 25.0), INK), ("wing bending", (250, 13.0), RUST), ("up and down of the fuselage", (420, 3.0), BLUE), ("third mode", (2010, 45.0), PINK)))):
+        for text, xy, colour in t:
+            axs[0, col].text(*xy, text, color=colour, path_effects=HALO, zorder=8)
+    axs[2, 0].text(1230, 3.2, "torsion turns into\ndynamic divergence", color=INK, path_effects=HALO)
+    axs[2, 1].text(1230, 3.2, "torsion", color=INK, path_effects=HALO)
+    axs[2, 1].text(2010, 5.6, "bending turns into\ndynamic divergence", color=RUST, path_effects=HALO, ha="right")
+    h = [Patch(fc=c, label=l) for c, l in ((STABLE, "stable"), (FLUTTER, "flutter"), (DYNAMIC, "dynamic divergence"), (REAL, "static divergence"))]
+    fig.legend(handles=h, loc="outside lower center", ncols=4, handlelength=2.6, handleheight=1.3)
+    return fig, axs
+
+
 if __name__ == "__main__":
-    for step in sys.argv[1:] or ["mass", "axes", "airfoils", "limit", "plunge", "pitch", "vgf", "origin"]:
-        fig, axs = {"mass": mass, "axes": axes, "airfoils": airfoils, "limit": limit, "plunge": plunge, "pitch": pitch, "vgf": vgf, "origin": origin}[step]()
+    for step in sys.argv[1:] or ["mass", "axes", "airfoils", "limit", "plunge", "pitch", "vgf", "moyra", "origin"]:
+        fig, axs = {"mass": mass, "axes": axes, "airfoils": airfoils, "limit": limit, "plunge": plunge, "pitch": pitch, "vgf": vgf, "moyra": moyra, "origin": origin}[step]()
         save(fig, f"bah_{step}")

@@ -1464,9 +1464,11 @@ Flutter tends to the speed of the held wing, but from different sides.  With the
 
 \begin{figure}[ht]
 \centering\includegraphics[width=\linewidth]{bah_mass.png}
-\caption{Top: onsets against the fuselage mass.  Star: static divergence of the held wing.  Bottom: the same modes in the complex plane, light to dark with rising mass.  Squares at $10^6$: held wing (paper) or $10^6$ times the mass (Nastran; its divergence point is that of the held wing, because the p-k method no longer resolves the slow oscillation).}
+\caption{Top: onsets against the fuselage mass.  Orange area: dynamic divergence, from its onset to the blue line, where the pair splits into two growing real roots.  Star: static divergence of the held wing.  Bottom: the same modes in the complex plane, light to dark with rising mass; blue circles: end of the oscillation.  Squares at $10^6$: held wing (paper) or $10^6$ times the mass (Nastran; its divergence point is that of the held wing, because the p-k method no longer resolves the slow oscillation).}
 \label{fig:bahmass}
 \end{figure}
+
+Dynamic divergence also has an upper bound (blue): there the frequency reaches zero, the pair splits into two positive real roots, and the wing diverges without oscillating.  For the BAH wing this is at 2820, 2515, 2182 and 1856\,ft/s with 1, 3, 10 and 100 times the published mass, for the airfoil as heavy as its fuselage at 382 (c.g.\ 37\,\%) and 308.5\,ft/s (45\,\%; paper: 308.15).  It is not a stability boundary, because the motion grows on both sides.  In Nastran the frequency reaches zero earlier, between 2550 and 2575\,ft/s (published mass) and between 2000 and 2025\,ft/s (ten times), but at such strong growth the p-k method is not reliable.  Below 0.46 times the published mass the BAH wing has no separate onset: the flutter mode itself slows down and ends at the blue line.
 
 Above $10^4$ the curves of the map are vertical.  Figure~\ref{fig:bahlimit} therefore shows the distance from the held wing, whose onsets (flutter 1573.734, static divergence 1715.007\,ft/s) come from the matrix with an infinitely heavy fuselage.  Both onsets approach it with $1/\text{mass}$: at $10^6$ flutter is 0.001 and dynamic divergence 0.0004\,ft/s away.  The range of airspeeds in which the slow motion oscillates at all is much wider and shrinks only with $1/\sqrt{\text{mass}}$, because two real roots $s$ with $s(s-\mu)+134/\text{mass}=0$ form a pair for $|\mu|<2\sqrt{134/\text{mass}}$, and $\mu$ grows in proportion to $U-U_D$:
 \begin{center}\small

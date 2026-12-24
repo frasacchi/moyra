@@ -1446,26 +1446,45 @@ with the references $k_{\rm ref}=\beta\gamma=134\,m_{\rm pub}=1.06$\,MN/m and $d
 
 With a pitch damper only, a climb along the direction in which the fuselage points, $\dot z=U\theta$, needs no force.  This gives a zero root at every airspeed.  The step uses $\dot z-U\theta$ as state, which removes it exactly.
 
-\paragraph{Flutter up to 10\,000 times the mass.}  The NASA paper describes the way from the free to the held airfoil in words (``further calculations, not shown'').  Figure~\ref{fig:bahmass} shows it for the BAH wing and for both airfoils of the paper.  For the airfoils the determinant with Theodorsen's function is solved directly, without lag states.
+\paragraph{Flutter up to a million times the mass.}  The NASA paper describes the way from the free to the held airfoil in words (``further calculations, not shown'').  Figure~\ref{fig:bahmass} shows it for the BAH wing and for both airfoils of the paper.  For the airfoils the determinant with Theodorsen's function is solved directly, without lag states.
 \begin{center}\small
 \begin{tabular}{@{}lcccc@{}}
 \toprule
-ft/s (rad/s) & flutter, mass 1 & flutter, mass $10^4$ & divergence, mass 1 & divergence, mass $10^4$\\
+ft/s (rad/s) & flutter, mass 1 & flutter, mass $10^6$ & divergence, mass 1 & divergence, mass $10^6$\\
 \midrule
-BAH wing & 1133.0 (20.2) & 1573.6 (18.9) & 1996.7 (9.12) & 1715.0 (0.116)\\
-airfoil, c.g.\ 37\,\% & 280.4 (16.89) & 257.1 (15.64) & 230.8 (7.33) & 216.7 (0.064)\\
+BAH wing & 1133.0 (20.2) & 1573.7 (18.9) & 1996.7 (9.12) & 1715.0 (0.0116)\\
+airfoil, c.g.\ 37\,\% & 280.4 (16.89) & 257.1 (15.64) & 230.8 (7.33) & 216.5 (0.0058)\\
 \quad paper, free and held & 284.1 (16.84) & 257.1 (15.64) & 232.9 (7.29) & 217.0\\
-airfoil, c.g.\ 45\,\% & 159.2 (17.36) & 169.0 (16.06) & 213.5 (7.26) & 216.7 (0.064)\\
+airfoil, c.g.\ 45\,\% & 159.2 (17.36) & 169.0 (16.06) & 213.5 (7.26) & 216.5 (0.0058)\\
 \quad paper, free and held & 159.5 (17.37) & 169.1 (16.07) & 215.2 (7.30) & 216.6\\
 \bottomrule
 \end{tabular}
 \end{center}
-Flutter tends to the speed of the held wing, but from different sides.  With the centre of mass at 37\,\% it lies \emph{above} divergence at every mass and comes down; below 0.47 times the airfoil mass it disappears.  With 45\,\%, and for the BAH wing, it rises but stays \emph{below} divergence.  Dynamic divergence tends to static divergence, and its oval shrinks into the origin with $\omega=\sqrt{134/10^4}=0.116$\,rad/s as predicted.  The free airfoil differs from the paper by up to 1.3\,\%, the held one by less than 0.1\,\%; the damping of the free case is probably defined differently from the printed Eq.~(6).
+Flutter tends to the speed of the held wing, but from different sides.  With the centre of mass at 37\,\% it lies \emph{above} divergence at every mass and comes down; below 0.47 times the airfoil mass it disappears.  With 45\,\%, and for the BAH wing, it rises but stays \emph{below} divergence.  Dynamic divergence tends to static divergence, and its oval shrinks into the origin with $\omega=\sqrt{134/10^6}=0.0116$\,rad/s as predicted.  The free airfoil differs from the paper by up to 1.3\,\%, the held one by less than 0.1\,\%; the damping of the free case is probably defined differently from the printed Eq.~(6).
 
 \begin{figure}[ht]
 \centering\includegraphics[width=\linewidth]{bah_mass.png}
-\caption{Top: onsets against the fuselage mass.  Star: static divergence of the held wing.  Bottom: the same modes in the complex plane, light to dark with rising mass.  Squares at $10^4$: held wing (paper) or $10^4$ times the mass (Nastran; its divergence point is that of the held wing, because the p-k method no longer resolves the slow oscillation).}
+\caption{Top: onsets against the fuselage mass.  Star: static divergence of the held wing.  Bottom: the same modes in the complex plane, light to dark with rising mass.  Squares at $10^6$: held wing (paper) or $10^6$ times the mass (Nastran; its divergence point is that of the held wing, because the p-k method no longer resolves the slow oscillation).}
 \label{fig:bahmass}
+\end{figure}
+
+Above $10^4$ the curves of the map are vertical.  Figure~\ref{fig:bahlimit} therefore shows the distance from the held wing, whose onsets (flutter 1573.734, static divergence 1715.007\,ft/s) come from the matrix with an infinitely heavy fuselage.  Both onsets approach it with $1/\text{mass}$: at $10^6$ flutter is 0.001 and dynamic divergence 0.0004\,ft/s away.  The range of airspeeds in which the slow motion oscillates at all is much wider and shrinks only with $1/\sqrt{\text{mass}}$, because two real roots $s$ with $s(s-\mu)+134/\text{mass}=0$ form a pair for $|\mu|<2\sqrt{134/\text{mass}}$, and $\mu$ grows in proportion to $U-U_D$:
+\begin{center}\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+mass & 1 & $10^2$ & $10^4$ & $10^5$ & $10^6$\\
+\midrule
+slow oscillation between [ft/s] & 892--2820 & 1592--1857 & 1701.9--1728.3 & 1710.8--1719.2 & 1713.7--1716.3\\
+one cycle at the onset & 0.7\,s & 5.4\,s & 54\,s & 2.9\,min & 9.0\,min\\
+\bottomrule
+\end{tabular}
+\end{center}
+However heavy the fuselage, the onset remains an oscillation.  At $10^6$ this no longer matters in practice: 1.3\,ft/s above the onset the motion grows without oscillating, like static divergence.  Plain eigenvalues give the same onsets within 0.011\,ft/s and the same ends of the range within 0.02\,ft/s.
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{bah_limit.png}
+\caption{BAH wing with a very heavy fuselage.  Left: distance of the onsets from those of the held wing, and range of airspeeds with a slow oscillation.  Right: frequency at the onset of dynamic divergence; dotted: theory.}
+\label{fig:bahlimit}
 \end{figure}
 
 \paragraph{Damping and frequency in Nastran.}  Figure~\ref{fig:bahvgf} shows what happens at both onsets (changes per 100\,ft/s at the crossing, published fuselage):

@@ -14,10 +14,10 @@ function coco_bah(steps,coco_dir)
 %
 % How firmly is the fuselage held?  Boundaries of stability over the airspeed and the logarithm of one property of the support (independent of the steps above;
 % several MATLAB sessions can run them at the same time):
-%   'mass'            fuselage mass / published mass, 0.35 ... 10000
+%   'mass'            fuselage mass / published mass, 0.35 ... 1e6
 %   'plunge_spring'   k_plunge/k_ref,    'plunge_damper'  d_plunge/d_ref     fuselage as published, does not pitch
 %   'pitch_spring'    k_pitch/k_ref,     'pitch_damper'   d_pitch/d_ref      free to move up and down;  'pitch_spring_held': height held
-%   'airfoil'         fuselage mass / airfoil mass, 0.35 ... 10000, for the airfoil of Edwards and Wieseman with exact air loads (no moyra model)
+%   'airfoil'         fuselage mass / airfoil mass, 0.35 ... 1e6, for the airfoil of Edwards and Wieseman with exact air loads (no moyra model)
 %
 % Continuation parameters: U [ft/s],  r = sqrt(m_fuselage/m_b) (1: as published, 0: infinitely heavy) and the common logarithms of
 %   plunge = k_plunge/k_wing,   pitch = k_pitch/(GJ/L) (always 4: the fuselage does not pitch)
@@ -147,7 +147,7 @@ function out = boundaries(p0,s,word)
 % 3.3 GJ/L in series with the wing halves the dynamic pressure of static divergence
 held = strcmp(word,'pitch_spring_held');  I = p0.I_b(2);  K = 134.0*s.fuselage;  G = 3.3*s.torsion;
 switch word
-	case 'mass',          knob = {'m_b',s.fuselage};             at = [0 200];   lim = [-46 400];   born = {100,[1300 1600],[2300 1900]};
+	case 'mass',          knob = {'m_b',s.fuselage};             at = [0 200];   lim = [-46 600];   born = {100,[1300 1600],[2300 1900]};
 	case 'plunge_spring', knob = {'k_plunge',K};                 at = [-60 170]; lim = [-200 400];  born = {-200,[700 1200],[2950 2400]};
 	case 'plunge_damper', knob = {'d_plunge',134.0^0.5*s.fuselage}; at = [-60 60]; lim = [-200 400];  born = {-200,[700 1200],[2950 2400]};
 	case 'pitch_damper',  knob = {'d_pitch',sqrt(G*I)};          at = [-40 60];  lim = [-200 400];  born = {};
@@ -214,14 +214,14 @@ for c = {'cg37','cg45'; -0.06,0.10}
 	for g = {'flutter','dynamic'; [260; 15.5],[225; 7.3]}
 		f = @(p,d,u) deal(d,[real(D(u(1),1i*u(2),u(3))); imag(D(u(1),1i*u(2),u(3)))]/1e4);
 		prob = coco_add_func(coco_set(coco_prob(),'cont','h_max',4,'h0',0.1,'h_min',1e-6,'PtMX',600,'NPR',100,'NAdapt',0),'hopf',f,[],'zero','u0',[g{2}; 0]);
-		bd = coco(coco_add_pars(prob,'pars',1:3,{'U','omega','L'}),[c{1} '_' g{1}],[],1,{'L','U','omega'},[-46 400]);
+		bd = coco(coco_add_pars(prob,'pars',1:3,{'U','omega','L'}),[c{1} '_' g{1}],[],1,{'L','U','omega'},[-46 600]);
 		o.(g{1}) = struct('U',coco_bd_col(bd,'U'),'omega',coco_bd_col(bd,'omega'),'L',coco_bd_col(bd,'L'));  tell([c{1} ' ' g{1}],o.(g{1}),o.(g{1}).omega);
 	end
 	slope = @(U,s,L) (D(U,s+1e-4,L)-D(U,s-1e-4,L))/2e-4;                       % double root on the positive real axis: the pair splits
 	f = @(p,d,u) deal(d,[D(u(1),u(2),u(3))/1e4; slope(u(1),u(2),u(3))/1e3]);
 	x = 1:0.01:20;  Dx = @(U) arrayfun(@(s) D(U,s,0),x);  U = bisect(@(U) min(Dx(U)) < 0,240,600);  [~,i] = min(Dx(U));  u0 = [U; x(i)];
 	prob = coco_add_func(coco_set(coco_prob(),'cont','h_max',4,'h0',0.1,'h_min',1e-6,'PtMX',600,'NPR',100,'NAdapt',0),'double',f,[],'zero','u0',[u0; 0]);
-	bd = coco(coco_add_pars(prob,'pars',1:3,{'U','root','L'}),[c{1} '_end'],[],1,{'L','U','root'},[-46 400]);
+	bd = coco(coco_add_pars(prob,'pars',1:3,{'U','root','L'}),[c{1} '_end'],[],1,{'L','U','root'},[-46 600]);
 	o.end_ = struct('U',coco_bd_col(bd,'U'),'root',coco_bd_col(bd,'root'),'L',coco_bd_col(bd,'L'));  tell([c{1} ' end'],o.end_,o.end_.root);
 	out.(c{1}) = o;
 end

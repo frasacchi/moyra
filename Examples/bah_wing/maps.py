@@ -1,7 +1,7 @@
 """How firmly is the fuselage held?  Maps of stability over the airspeed and the mass, spring or damper of the fuselage, all curves from coco_bah.m.
 
     python maps.py             # all
-    python maps.py mass plunge pitch vgf origin
+    python maps.py mass limit plunge pitch vgf origin
 """
 import sys
 
@@ -17,7 +17,7 @@ RUST, LEAF, VIOLET = "#b8481a", "#0d7a53", "#8a5bd6"
 HALO = [pe.withStroke(linewidth=3, foreground="w")]
 # MSC Nastran, doublet lattice 24 x 12 boxes, all boxes splined: property/reference and airspeeds [ft/s] at which a mode becomes unstable or stable again
 NASTRAN = dict(
-    mass=((1, 987.8), (3, 1068.9), (10, 1115.6), (100, 1137.1), (1e4, 1139.6), (1, 1836.8), (3, 1703.8), (10, 1650.0), (100, 1628.0), (1e4, 1624.9), (1, 2040.6), (3, 2146.6), (10, 2209.6), (100, 2242.1), (1e4, 2246.2)),
+    mass=((1, 987.8), (3, 1068.9), (10, 1115.6), (100, 1137.1), (1e4, 1139.6), (1e6, 1139.6), (1, 1836.8), (3, 1703.8), (10, 1650.0), (100, 1628.0), (1e6, 1624.9), (1, 2040.6), (3, 2146.6), (10, 2209.6), (100, 2242.1), (1e4, 2246.2), (1e6, 2246.2)),
     plunge_spring=((1 / 4, 980.6), (1, 952.9), (4, 807.1), (1 / 4, 1625.6), (1, 1625.8), (4, 1626.0), (1 / 4, 1920.7), (1 / 4, 1988.7), (10, 1238.4), (10, 1626.0), (40, 1157.6), (40, 1626.0), (40, 2264.3)),
     plunge_damper=((1 / 4, 992.5), (2 / 3, 1003.4), (1.5, 1031.2), (4, 1089.7), (1 / 4, 1921.9), (2 / 3, 2051.0), (1.5, 2025.5), (1 / 4, 2089.0), (2 / 3, 2186.0), (1.5, 2330.8), (4, 2394.6)),
     pitch_spring=((1 / 3, 222.9), (1, 394.1), (3, 697.7), (9, 1434.7), (1 / 9, 1010.8), (1 / 3, 1011.0), (1, 1011.5), (3, 1013.3), (9, 1020.9), (30, 897.9), (30, 1156.7), (30, 1791.9), (300, 986.4), (300, 1833.3)),
@@ -58,7 +58,8 @@ def log_axis(ax, lo, hi, label, held_down=True):
     ax.set_ylabel(label)
 
 
-MASSES = (1, 3, 10, 10000)
+TOP = 6  # decades of the fuselage mass
+MASSES = (1, 3, 10, 10**TOP)
 DARK = ("#b5b5b5", "#8c8c8c", "#5f5f5f", "#1f1f1f")  # flutter mode, light to dark: fuselage light to heavy
 WARM = ("#f9c3a9", "#f39a73", "#eb6834", "#8f3210")  # slow oscillation
 
@@ -78,7 +79,7 @@ def both_ways(root, U0, lo, hi, step):
 
 def at_mass(c, m):
     """Point of a COCO curve with the given mass: airspeed, frequency (first crossing)."""
-    x = min(np.log10(m), 3.999)
+    x = min(np.log10(m), TOP - 0.001)
     k = np.flatnonzero((c["L"][:-1] - x) * (c["L"][1:] - x) <= 0)
     out = []
     for i in k:
@@ -88,19 +89,19 @@ def at_mass(c, m):
 
 
 LABELS = (
-    (("flutter", (1535, 60), INK, "right"), ("dynamic\ndivergence", (1775, 2500), RUST, "left"), ("flutter ends", (2085, 300), RUST, "left"), ("oscillation\nsplits", (2180, 27), BLUE, "left")),
+    (("flutter", (1535, 60), INK, "right"), ("dynamic\ndivergence", (1752, 2500), RUST, "left"), ("flutter ends", (2085, 300), RUST, "left"), ("oscillation\nsplits", (2180, 27), BLUE, "left")),
     (("dynamic\ndivergence", (212, 30), RUST, "right"), ("flutter", (261, 300), INK, "left"), ("oscillation splits", (285, 14), BLUE, "left")),
-    (("flutter", (172, 300), INK, "left"), ("dynamic\ndivergence", (223, 1.3), RUST, "left"), ("oscillation splits", (278, 12), BLUE, "left")),
+    (("flutter", (172, 300), INK, "left"), ("dynamic\ndivergence", (223, 1.3), RUST, "left"), ("oscillation splits", (274, 14), BLUE, "left")),
 )
 
 
 def mass():
-    """Flutter and dynamic divergence while the fuselage mass grows to 10000 times the published one: BAH wing and the airfoil of Edwards and Wieseman."""
+    """Flutter and dynamic divergence while the fuselage mass grows to a million times the published one: BAH wing and the airfoil of Edwards and Wieseman."""
     fig, axs = plt.subplots(2, 3, figsize=(15.0, 9.6), layout="constrained", height_ratios=(1.15, 1))
     f, b, a = straight(), curves("mass"), results("airfoil")
     loop = max((c for c in b["hopf"] if c["U"].min() > 1600), key=lambda c: c["U"].size)
     first = min(b["hopf"], key=lambda c: c["U"].min())
-    lim = (-0.46, 4)
+    lim = (-0.46, TOP)
     for col, (ax, bx) in enumerate(axs.T):
         if col == 0:
             flutter, slow, static, ends = first, loop, f.UD, b["merge"][1]
@@ -117,12 +118,12 @@ def mass():
         ax.set_xlim(xlim)
         log_axis(ax, *lim, ("fuselage mass / published mass" if col == 0 else "fuselage mass / airfoil mass") if col < 2 else "")
         ax.set(title=name, xlabel="airspeed [ft/s]")
-        ax.plot(static, 4, "*", ms=15, color=ORANGE, mec=INK, zorder=6, clip_on=False)
+        ax.plot(static, TOP, "*", ms=15, color=ORANGE, mec=INK, zorder=6, clip_on=False)
         if col == 0:
             nastran(ax, "mass")
         else:
             (u0, _, d0, _), (u1, _, d1, _) = af.TABLE[(cg, "held")], af.TABLE[(cg, "free")]
-            ax.plot((u0, d0, u1, d1), (4, 4, 0, 0), "s", ms=6.5, mfc="w", mec=GREEN, mew=1.6, zorder=7, label="paper, Table I", clip_on=False)
+            ax.plot((u0, d0, u1, d1), (TOP, TOP, 0, 0), "s", ms=6.5, mfc="w", mec=GREEN, mew=1.6, zorder=7, label="paper, Table I", clip_on=False)
         ax.legend(loc="lower right")
         for text, xy, colour, ha in LABELS[col]:
             word(ax, text, xy, colour, ha)
@@ -133,6 +134,9 @@ def mass():
                 if not hits:
                     continue
                 U0, w0 = hits[0]
+                bx.plot(0, w0, "o", ms=5, mfc="w", mec=colour, mew=1.5, zorder=5)
+                if w0 < 0.05:  # loop too small to be seen
+                    continue
                 if col == 0:
                     go = lambda u, s=1j * w0, e=1 / m: f.follow(s, u, e)
                     step = 2.0
@@ -141,8 +145,7 @@ def mass():
                     step = 0.25
                 U, s = both_ways(go, U0, lo * U0 if c is slow else xlim[0] * 0.5, min(hi * U0, xlim[1]), step)
                 ok = s.imag > 2e-2
-                bx.plot(np.where(ok, s.real, np.nan), np.where(ok, s.imag, np.nan), color=colour, lw=2.2, label=f"{m:g} x" if c is flutter else None)
-                bx.plot(0, w0, "o", ms=5, mfc="w", mec=colour, mew=1.5, zorder=5)
+                bx.plot(np.where(ok, s.real, np.nan), np.where(ok, s.imag, np.nan), color=colour, lw=2.2, label=(f"{m:g} x" if m < 1e4 else f"$10^{TOP}$ x") if c is flutter else None)
         bx.axvline(0, color=INK, lw=0.8)
         bx.set(xlabel="growth rate [1/s]", ylabel="frequency [rad/s]" if col == 0 else "", xlim=((-7, 7), (-6, 9), (-6, 9))[col], ylim=(0, 27))
     axs[1, 0].legend(title="fuselage mass", loc="upper right")
@@ -150,6 +153,48 @@ def mass():
         bx.text(bx.get_xlim()[0] + 0.3, y[0], "flutter mode (torsion)", color=INK)
         bx.text(bx.get_xlim()[0] + 0.3, y[1], "dynamic divergence", color=RUST)
     return fig, axs
+
+
+def crossing(true, a, b):
+    """Airspeed between ``a`` (false) and ``b`` (true)."""
+    while abs(b - a) > 1e-7:
+        m = (a + b) / 2
+        a, b = (a, m) if true(m) else (m, b)
+    return b
+
+
+def limit():
+    """How the held wing is approached: distance of the onsets from the held wing, range of airspeeds with a slow oscillation, and its frequency."""
+    fig, (a, b) = plt.subplots(1, 2, figsize=(13.0, 5.8), layout="constrained")
+    f, c = straight(), curves("mass")
+    loop, first = max((q for q in c["hopf"] if q["U"].min() > 1600), key=lambda q: q["U"].size), min(c["hopf"], key=lambda q: q["U"].min())
+    slow = {k: v[loop["omega"] < 13] for k, v in loop.items()}
+    # infinitely heavy fuselage, plain eigenvalues
+    UF = crossing(lambda u: any((l := f.roots(u, 0.0)).real[l.imag > 14] > 0), 1400, 1700)
+    UD = crossing(lambda u: sum(sorted(f.roots(u, 0.0), key=abs)[:2]).real > 0, 1650, 1800)  # a second root is zero (steady climb); the sum is not sensitive to round-off
+    lev = np.linspace(0, TOP - 0.02, 400)
+    at = lambda q: np.interp(lev, *(lambda i: (q["L"][i], q["U"][i]))(np.argsort(q["L"])))
+    birth, split = (at(q) for q in c["merge"])
+    a.loglog(10**lev, split - birth, color=BLUE, lw=2.2)
+    a.loglog(10**lev, at(slow) - UD, color=ORANGE, lw=2.6)
+    a.loglog(10**lev, UF - at(first), color=INK, lw=2.4)
+    print(f"held: flutter {UF:.3f}, static divergence {UD:.3f} ft/s")
+    for x in range(TOP + 1):
+        i = np.argmin(abs(lev - x))
+        print(f"mass 1e{x}: flutter {UF - at(first)[i]:.4f} below, dynamic divergence {at(slow)[i] - UD:.4f} above, slow oscillation {birth[i]:.1f} ... {split[i]:.1f} = {(split - birth)[i]:.2f} ft/s")
+    a.set(xlim=(1, 10**TOP), ylim=(1e-4, 1e4), xlabel="fuselage mass / published mass", ylabel="airspeed difference [ft/s]", title="distance from the held wing")
+    for text, xy, colour in (("range of airspeeds with a slow\noscillation: falls with 1/$\\sqrt{\\mathrm{mass}}$", (2.5e3, 330), BLUE), ("dynamic divergence above\nstatic divergence: 1/mass", (1.2, 0.9), RUST), ("flutter below flutter\nof the held wing: 1/mass", (1.5e3, 4.5), INK)):
+        a.text(*xy, text, color=colour, va="center", path_effects=HALO)
+    b.loglog(10 ** slow["L"], slow["omega"], color=ORANGE, lw=2.6, label="COCO")
+    b.loglog(10**lev, np.sqrt(134.0 / 10**lev), ":", color=INK, lw=1.6, label="$\\sqrt{134/\\mathrm{mass}}$")
+    for x in (0, 2, 4, 6):
+        w = np.interp(min(x, TOP - 0.02), slow["L"][::-1] if slow["L"][0] > slow["L"][-1] else slow["L"], slow["omega"][::-1] if slow["L"][0] > slow["L"][-1] else slow["omega"])
+        T = 2 * np.pi / w
+        b.plot(10.0**x, w, "o", ms=7, mfc="w", mec=ORANGE, mew=1.8, zorder=6, clip_on=False)
+        b.annotate(f"one cycle: {T:.1f} s" if T < 100 else f"one cycle: {T / 60:.0f} min", (10.0**x, w), (10, 8) if x < TOP else (-12, -14), textcoords="offset points", ha="left" if x < TOP else "right", path_effects=HALO)
+    b.set(xlim=(1, 10**TOP), ylim=(5e-3, 20), xlabel="fuselage mass / published mass", ylabel="frequency [rad/s]", title="frequency at the onset of dynamic divergence")
+    b.legend(loc="lower left")
+    return fig, (a, b)
 
 
 def fixity(ax):
@@ -348,6 +393,6 @@ def vgf():
 
 
 if __name__ == "__main__":
-    for step in sys.argv[1:] or ["mass", "plunge", "pitch", "vgf", "origin"]:
-        fig, axs = {"mass": mass, "plunge": plunge, "pitch": pitch, "vgf": vgf, "origin": origin}[step]()
+    for step in sys.argv[1:] or ["mass", "limit", "plunge", "pitch", "vgf", "origin"]:
+        fig, axs = {"mass": mass, "limit": limit, "plunge": plunge, "pitch": pitch, "vgf": vgf, "origin": origin}[step]()
         save(fig, f"bah_{step}")

@@ -8,6 +8,7 @@ import pytest
 
 HERE = pathlib.Path(__file__).parents[1] / "Examples" / "bah_wing"
 sys.path.insert(0, str(HERE))
+import airfoil as af  # noqa: E402
 import bah_data as d  # noqa: E402
 import bah_wing as bw  # noqa: E402
 
@@ -63,3 +64,48 @@ def test_modes_exchange_beside_the_double_root(straight):
         l = straight.roots(U[0], 1 / mass)
         slow, bend = (straight.follow(l[np.argmin(abs(l - s))], U, 1 / mass) for s in (-5.3 + 1.8j, -5.0 + 15.3j))
         assert (slow[-1].real > 0) == slow_diverges and (bend[-1].real > 0) != slow_diverges
+
+
+def test_plunge_spring_scales_the_growth_of_divergence(ae):
+    """A spring leaves the speed of static divergence alone and multiplies its growth rate by k/(k + k_ref)."""
+
+    def growth(U, k):
+        l = bw.roots(ae, U, k_plunge=k)
+        l = l[abs(l.imag) < 1e-9].real
+        return l[np.argmin(abs(l))]
+
+    slope = lambda k: growth(1715.5, k) - growth(1714.5, k)
+    K, held = bw.SUPPORT["k_plunge"], slope(1e5 * bw.SUPPORT["k_plunge"])
+    for ratio in (0.1, 1.0, 10.0):
+        assert growth(1714.9, ratio * K) < 0 < growth(1715.1, ratio * K)
+        assert np.isclose(slope(ratio * K) / held, ratio / (1 + ratio), rtol=2e-3)
+
+
+def test_plunge_damper_turns_the_oscillation_into_a_creep(ae):
+    """Weak damper: dynamic divergence at a higher airspeed than without.  Strong damper: static divergence, which falls to that of the held wing."""
+    D = bw.SUPPORT["d_plunge"]
+    weak = bw.instabilities(ae, np.array([2000.0, 2150.0]), d_plunge=0.25 * D)
+    assert len(weak) == 1 and weak[0][0] > 2050 and weak[0][1] > 5
+    speeds = [bw.instabilities(ae, np.arange(1690.0, 2300.0, 60.0), d_plunge=x * D) for x in (1.5, 4.0, 1000.0)]
+    assert all(len(s) == 1 and s[0][1] < 1e-6 for s in speeds)
+    assert speeds[0][0][0] > speeds[1][0][0] > speeds[2][0][0] and np.isclose(speeds[2][0][0], 1715.0, atol=1.0)
+
+
+def test_airfoil_of_edwards_and_wieseman():
+    """Table I with exact air loads.  Held: to the printed digits; free: eq. (6) as printed gives up to 1.3 % less.  Heavy fuselage: flutter becomes that of the held airfoil, dynamic divergence static."""
+    for (cg, state), (uf, wf, ud, wd) in af.TABLE.items():
+        x = af.CG[cg]
+        assert np.allclose(af.onset((uf, wf), float(state == "free"), x), (uf, wf), rtol=1e-3 if state == "held" else 1.4e-2)
+        if state == "free":
+            assert np.allclose(af.onset((ud, wd), 1.0, x), (ud, wd), rtol=1.4e-2)
+            assert np.allclose(af.onset((uf, wf), 1e-2, x), af.onset(af.TABLE[(cg, "held")][:2], 0.0, x), rtol=1e-3)
+            assert np.isclose(af.onset((af.STATIC, 0.064), 1e-2, x)[0], af.STATIC, rtol=2e-3)
+
+
+def test_pk_method_is_right_at_the_onset_only():
+    """Airfoil, c.g. at 37 %: the p-k method crosses at the exact speed, but with the bending mode, which with exact loads is damped out."""
+    x, U = af.CG[37], np.arange(5.0, 240.0, 1.0)
+    pk, exact = af.follow_pk(-0.2 + 14j, U, 1.0, x), af.follow(-0.2 + 14j, U, 1.0, x)
+    k = np.flatnonzero((pk.real[:-1] < 0) & (pk.real[1:] >= 0))
+    assert k.size == 1 and np.isclose(np.interp(0, pk.real[k[0] : k[0] + 2], U[k[0] : k[0] + 2]), af.onset((232.9, 7.29), 1.0, x)[0], atol=0.1)
+    assert abs(pk[60] - exact[60]) < 0.05 and exact[-1].real < -10

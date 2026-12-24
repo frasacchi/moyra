@@ -23,6 +23,10 @@ from moyra.multibody.aero import Segment  # noqa: E402
 FT = d.FT
 TORSION = d.GJ(0.0) / d.SPAN  # reference of the pitch stiffness [N m/rad]
 K_WING = d.MASS.sum() * d.modes()[0] ** 2  # reference of the plunge stiffness [N/m]
+# Support that holds the fuselage "half": a plunge spring that lets half of the growth of divergence through, a damper of critical size for it, a pitch spring in series
+# with the wing that halves the dynamic pressure of static divergence, and a damper for it.  The same numbers are in coco_bah.m, function boundaries.
+_RELIEF = 134.0  # [1/s^2] lift per twist times twist per height over the published fuselage mass, see theory() in plots.py
+SUPPORT = dict(k_plunge=_RELIEF * d.FUSELAGE, d_plunge=_RELIEF**0.5 * d.FUSELAGE, k_pitch=3.3 * TORSION, d_pitch=(3.3 * TORSION * d.FUSELAGE_PITCH) ** 0.5)
 
 
 def bah_wing(strips=12, n_theta=5, n_phi=5, n_psi=0, n_s=12):
@@ -74,11 +78,11 @@ def export_class():
     folder.mkdir(parents=True, exist_ok=True)
     n_theta, n_psi = 5, 6
     ae = bah_wing(n_theta=n_theta, n_psi=n_psi)
-    ae.set_values(U_inf=1000 * FT, k_plunge=K_WING)  # values at which the exported derivatives are checked
+    ae.set_values(U_inf=1000 * FT, k_plunge=K_WING, d_plunge=0.1 * K_WING, k_pitch=TORSION, d_pitch=0.1 * TORSION)  # values at which the exported derivatives are checked
     s, X = ae.system, np.zeros(ae.nX)
     extra = dict(psi=np.arange(n_theta, n_theta + n_psi) + 1, plunge=s.index("plunge") + 1, pitch=s.index("pitch") + 1, fuselage=d.FUSELAGE, k_wing=K_WING, torsion=TORSION, ft=FT, span=d.SPAN)
     states = 1e-2 * np.random.default_rng(0).standard_normal((ae.nX, 3))
-    print("written", export(CompiledWing(ae), folder, name, X, free=("U_inf", "m_b", "k_plunge", "k_pitch"), T=ae.scaling(weightless=True), class_folder=ae.export_matlab(str(folder), name), states=states, extra=extra))
+    print("written", export(CompiledWing(ae), folder, name, X, free=("U_inf", "m_b", "k_plunge", "k_pitch", "d_plunge", "d_pitch"), T=ae.scaling(weightless=True), class_folder=ae.export_matlab(str(folder), name), states=states, extra=extra))
 
 
 if __name__ == "__main__":

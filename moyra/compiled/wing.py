@@ -115,7 +115,7 @@ class CompiledWing:
         G = []
         for n in names:
             v = float(self.parameters[n])
-            h = 1e-3 * max(1.0, abs(v))
+            h = 1e-2 * max(1.0, abs(v))  # truncation about h^8; a smaller step only adds round-off
             G.append(sum(w / h * (ae.rhs(X, **{n: v + k * h}) - ae.rhs(X, **{n: v - k * h})) for k, w in c.items()))
         return ae.rhs(X), np.stack([ae.jacobian(x) for x in X.T], 2), np.stack(G, 1)
 

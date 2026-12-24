@@ -1336,6 +1336,80 @@ With one or two functions divergence would look supercritical, i.e.\ harmless.  
 
 \paragraph{Correction.}  Structural damping used to leave out the modes in which hinges or the support move most.  With a stiff support that rule dropped a mode of the wing.  Now the modes with the largest share of strain energy in the beams are kept; results of the earlier models do not change.
 
+\subsection{How dynamic divergence is born: the BAH wing}
+\label{sec:bah}
+\begin{incode}
+\code{Examples/bah\_wing}: \code{bah\_data.py} (published structure), \code{bah\_wing.py} (model and export), \code{coco\_bah.m} (all curves), \code{plots.py}.
+\end{incode}
+The three-dimensional wing of the same NASA paper is the jet transport wing of Bisplinghoff, Ashley and Halfman (Nastran example HA145B): half span 500\,in, chord 225 to 100\,in, elastic axis unswept at 35\,\% of the chord, five stations with lumped masses.  The half wing of Section~\ref{sec:dyndiv} is \emph{not} this wing.  Here the fuselage (half: 17\,400\,lb) moves freely up and down and does not pitch.
+
+\paragraph{How good is the model?}  Speeds in ft/s, frequencies in rad/s:
+\begin{center}\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & \multicolumn{2}{c}{fuselage held} & \multicolumn{2}{c}{fuselage free}\\
+ & flutter & static divergence & flutter & dynamic divergence\\
+\midrule
+paper & 1059.7, 19.39 & 1647.3 & -- & --\\
+Nastran, mesh of the paper & 1058.7, 19.39 & 1647.4 & -- & --\\
+Nastran, $24\times12$ boxes & 1139.2, 18.57 & 1624.9 & 987.8, 19.29 & 1836.8, 9.81\\
+moyra & 1573.7, 18.94 & 1715.0 & 1133.0, 20.22 & 1996.7, 9.12\\
+\bottomrule
+\end{tabular}
+\end{center}
+In the refined mesh all boxes move with the structure; in the mesh of the paper those at the root are fixed.  Against it, divergence of moyra is 6 to 9\,\% too high.  The flutter speed of the held wing is 38\,\% too high.  The known causes are the missing apparent mass of the air, the missing shear flexibility of the beam and too few shape functions for its uneven stiffness; the torsion mode has only 3\,\% damping, so small errors move the speed far.  The published wing flutters before it diverges, held or free: the mechanism below is that of the second instability.
+
+\paragraph{The mechanism.}  Take a very heavy fuselage first.  Two motions are slow.  The amplitude $a$ of the divergence shape grows at the rate $\mu=\mu'(U-U_D)$, which changes sign at static divergence.  An upward speed $v$ of the fuselage lowers the incidence of the wing and pushes $a$ down; the lift of $a$ accelerates the fuselage:
+\begin{equation}
+\dot a=\mu a-\beta v,\qquad \dot v=\frac{\gamma}{m_b}\,a
+\qquad\Longrightarrow\qquad
+s^2-\mu s+\omega_0^2=0,\quad \omega_0^2=\frac{\beta\gamma}{m_b}.
+\label{eq:birth}
+\end{equation}
+This is an oscillator.  \emph{Its damping is minus the growth rate of static divergence, its stiffness is the relief by the moving fuselage.}  Hence, with rising airspeed:
+\begin{enumerate}
+\item $\mu<-2\omega_0$: two real roots.  One is the dying rise or fall of the fuselage, the other the divergence root.  They approach each other.
+\item $\mu=-2\omega_0$: they merge at $s=-\omega_0$ and leave the real axis as a pair.  \textbf{Here the oscillation is born}, still damped.
+\item $-2\omega_0<\mu<2\omega_0$: the pair runs along the circle $|s|=\omega_0$, the ``oval'' of the paper.
+\item $\mu=0$: it crosses the imaginary axis at $\pm i\omega_0$.  This is dynamic divergence, and to first order it happens \emph{at the speed of static divergence}.
+\item $\mu=2\omega_0$: the pair ends on the positive real axis and separates into two real roots.  One tends to the static divergence of the held wing.
+\end{enumerate}
+For $m_b\to\infty$ all of it shrinks into one point, $U=U_D$ with two zero roots: a Bogdanov--Takens point.  Dynamic divergence is what a finite fuselage mass makes of it.
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{bah_birth.png}
+\caption{Birth, onset and end of the oscillation; fuselage ten times as heavy as published.  Dashed circle: Eq.~\eqref{eq:birth} without any fit to this case.}
+\label{fig:bahbirth}
+\end{figure}
+
+\paragraph{Check with COCO.}  The constants $\mu'=0.01745$ (1/s)/(ft/s) and $\omega_0^2=134.0\,m_{\rm pub}/m_b$ follow from the wing with an almost infinitely heavy fuselage.  COCO then continues, in airspeed and fuselage mass, the Hopf points and the points with a double real root, $(A-s)v=0$, $(A-s)w=v$ (Figure~\ref{fig:bahmap}).  All three curves start at $U_D=1715$\,ft/s, and near it they follow Eq.~\eqref{eq:birth}: for 2500 times the published mass the double roots are at $\mp0.23$\,1/s, predicted $\mp0.2315$.  At the published mass the theory is no longer accurate ($\omega=9.1$ instead of 11.6\,rad/s, onset at 1997 instead of 1715\,ft/s), but the three stages are the same.
+
+\begin{figure}[ht]
+\centering\includegraphics[width=0.86\linewidth]{bah_map.png}
+\caption{Curves of COCO.  Green area: the slow pair oscillates.  Orange: Hopf points, dynamic divergence on the left branch, end of flutter on the right one.  Squares: MSC Nastran with a free fuselage, no part of the model of moyra.}
+\label{fig:bahmap}
+\end{figure}
+
+\paragraph{Exchange of modes.}  With a lighter fuselage the slow pair becomes faster and meets the bending mode of the wing.  At point A of the map both pairs of roots coincide, including their mode shapes (an exceptional point): 1483\,ft/s, 1.11 times the published mass, $s=-7.79\pm8.76i$.  Beside it the two modes exchange their identity (Figure~\ref{fig:bahswap}).  With a heavier fuselage the mode that diverges is the one born from the two real roots; with a lighter one it is the wing bending mode, slowed down by the air loads, and the slow pair is damped out.  The onset itself changes smoothly: nothing jumps in the speed.  The mass of point A depends on the discretisation (0.96 to 1.28 times the published mass for 8 to 24 strips and 5 or 7 shape functions), so on which side the published wing lies cannot be decided; birth, onset and end move by about 1\,\% only.
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{bah_swap.png}
+\caption{Root loci on both sides of point A.  Numbers: airspeed in ft/s.}
+\label{fig:bahswap}
+\end{figure}
+
+A second such point, B, lies at 2222\,ft/s and 0.48 times the published mass, where the slow pair meets the flutter mode.  Close to it the curve of dynamic divergence turns back and becomes the curve on which flutter \emph{ends}: both are one curve of Hopf points.  Below about 0.46 times the published mass there is no separate dynamic divergence; flutter, once started, does not end.
+
+\paragraph{In motion.}  Figure~\ref{fig:bahmotion}, left: the upward speed of the fuselage follows the twist by 0.23 of a period.  The twist gives lift, the lift needs time to accelerate the fuselage, and only the speed takes the incidence away again.  The relief comes a quarter of a period late, so the wing untwists beyond zero and the game repeats downwards.
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{bah_motion.png}
+\caption{Left: twist and fuselage speed on the Hopf point, both scaled to one.  Right: static shapes of the held wing and limit cycles of the free one near their onset, with COCO.}
+\label{fig:bahmotion}
+\end{figure}
+
+\paragraph{Beyond the onset.}  Static shapes and limit cycles both bend towards lower airspeeds (right): both instabilities are subcritical, nothing limits them.  The effect is weak, $-0.7$\,ft/s per square degree of tip twist for the held wing and the heavy fuselage, $-3$ for the published one.  It is also delicate: $EI$ of this wing varies by a factor of 200, and with four shape functions for $\psi$ the same curve bends to the \emph{other} side ($+8$); from six on it is converged ($-0.7$; $-0.2$ with seven instead of five functions for $\theta$ and $\phi$).
+
 \subsection{Lifting line against doublet lattice}
 \label{sec:dlm}
 \begin{incode}

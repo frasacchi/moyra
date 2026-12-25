@@ -66,6 +66,8 @@ def table(a):
         print(f"straight piece from the plane of symmetry to the wing root: b {1e3 * b:.2f}, h {1e3 * h:.2f} mm")
 
 
+STRAIGHT = (11.6e-3, 3.7e-3, 18.6e-3, 7.2e-3)  # bar that is easy to make, iso-Froude: width at root and hinge, height at root and hinge, straight in between
+TIP_BAR = 3e-3, 6e-3  # stock bar on edge as spar of the wingtip: width, height
 PAD = 28e-3, 10e-3, 5e-3  # block milled on the spar in the middle of every panel: along the chord, along the spar, height [m]
 SCREW = 9e-3  # distance of both M3 screws from the axis of the spar [m]
 PRINTED = 6.1  # mass of the printed panels of the last tunnel wing (build_ffwt_nst.m) per planform area, without ballast [kg/m^2]
@@ -94,6 +96,28 @@ def panels(a, law="froude", n_wing=8, n_tip=2):
             p["room"] = min(2 * p["chord"] * np.interp(0.3 + s * SCREW * np.cos(a.sweep) / p["chord"], X[:80], Y[:80]) for s in (-1, 1))
             out.append(p)
     return out
+
+
+def straight(x):
+    """Width and height of the straight-tapered bar at the fraction ``x`` of the wing."""
+    b0, b1, h0, h1 = STRAIGHT
+    return b0 + x * (b1 - b0), h0 + x * (h1 - h0)
+
+
+def with_straight(w):
+    """The model that can be built from simple parts: straight-tapered bar in the wing, stock bar in the wingtip for all rakes (iso-Froude)."""
+    S, rake = factors("froude", aircraft=w.aircraft)["stiffness"], w.aircraft.rake
+    stiff = lambda b, h: (E * b * h**3 / 12 / S, G * torsion(b, h) / S, E * h * b**3 / 12 / S)
+    w.ae.system.set_distribution("wing_R", **{n: (lambda x, i=i: stiff(*straight(x))[i]) for i, n in enumerate(("EIx", "GJ", "EIz"))})
+    w.values.update({n: np.array(getattr(w.ae.p, n).value, float) for n in ("EIx_w", "GJ_w", "EIz_w")})
+    w.values.update({n: np.array(v) for n, v in zip(("EIx_f", "GJ_f", "EIz_f"), stiff(*TIP_BAR))})
+
+    def fixed(xp, chi, L_w):
+        out = rake(xp, chi, L_w)
+        return {**out, **{f"dist_{n}_f": [1.0] * len(out[f"dist_{n}_f"]) for n in ("EIx", "EIz", "GJ")}}
+
+    w.ae.system.links["rake"] = fixed, ("L_w",)
+    return w
 
 
 def with_bar(w):
@@ -126,13 +150,13 @@ def one_tip(w, stiffer=1.0):
 def _case(args):
     kind, change = args
     w = Wing(kind == "locked")
-    w = dict(aircraft=lambda w: w, bar=with_bar, tip=one_tip, stiff_tip=lambda w: one_tip(w, 10.0), all=lambda w: one_tip(with_bar(w)))[change](w)
+    w = dict(aircraft=lambda w: w, bar=with_bar, tip=one_tip, stiff_tip=lambda w: one_tip(w, 10.0), all=lambda w: one_tip(with_bar(w)), simple=with_straight)[change](w)
     U, rows = np.arange(18.0, 92.0, 0.2), []
     for rake in (-60, -25, 0, 30, 60):
         ev = events(U, w.set("froude", rake=float(rake)).roots(U))
         rows.append((rake, next((u for u, f, s in ev if f > 0.1 and s > 0), np.nan), next((u for u, f, s in ev if f < 1e-3 and s > 0), np.nan)))
     loaded = []
-    if change in ("aircraft", "all") and kind == "free":  # flutter with weight and lift, at the rake -25 deg
+    if change in ("aircraft", "all", "simple") and kind == "free":  # flutter with weight and lift, at the rake -25 deg
         w.set("froude", gravity="tunnel", Aoa=AOA)
         loaded.append(w.ae.hopf("U_inf", 26.0, 32.0, X0=_steady(w, 26.0), tol=1e-4)[0])
         w.set("froude", gravity="tunnel", Aoa=AOA, rake=10.0)
@@ -221,28 +245,33 @@ def plot():
 
 
 def plot_screws():
+    """Printed pads that slide over the straight-tapered bar, with M3 screws from below."""
     import matplotlib.pyplot as plt
     from matplotlib.patches import Polygon, Rectangle
 
-    from plots import BLUE, INK, ORANGE, save
+    from plots import BLUE, GREY, INK, ORANGE, save
 
-    rows = [p for p in panels(Aircraft()) if p["name"] in ("wing 4", "wing 8", "tip 2")]
-    fig, axs = plt.subplots(3, 1, figsize=(11.0, 6.6), layout="constrained", sharex=True)
-    for ax, p in zip(axs, rows):
-        (X, Y), (b, h), c = aerofoil(p["ratio"]), p["bar"], p["chord"]
+    rows = [(j, p) for j, p in enumerate(panels(Aircraft())) if p["name"] in ("wing 1", "wing 4", "wing 8")]
+    fig, axs = plt.subplots(3, 1, figsize=(11.0, 7.4), layout="constrained", sharex=True)
+    for ax, (j, p) in zip(axs, rows):
+        (X, Y), (b, h), c = aerofoil(p["ratio"]), straight((j + 0.5) / 8), p["chord"]
+        x, wide, wall = (12.0, 34.0, 1.0) if j < 2 else (9.0, 28.0, 0.8 if j == 7 else 1.0)
         ax.fill(1e3 * c * (X - 0.3), 1e3 * c * Y, fc="#f1efe9", ec=INK, lw=1.3)
-        t = min(PAD[2], p["room"] - 3.9e-3)
-        ax.add_patch(Rectangle((-500 * PAD[0], -500 * t), 1e3 * PAD[0], 1e3 * t, fc="#f6b596", ec=INK, lw=0.8, zorder=3))
+        corner = [(500 * b + wall, 500 * h + wall), (500 * b + wall, 2.5), (wide / 2, 2.5)]
+        ax.add_patch(Polygon(corner + [(u, -v) for u, v in corner[::-1]] + [(-u, -v) for u, v in corner] + [(-u, v) for u, v in corner[::-1]], fc="#cfe0f5", ec=INK, lw=0.9, zorder=3))
         ax.add_patch(Rectangle((-500 * b, -500 * h), 1e3 * b, 1e3 * h, fc=ORANGE, ec=INK, lw=0.8, zorder=4))
-        for s in (-1, 1):
-            x0, z = 1e3 * SCREW * s, -500 * p["room"]
-            ax.add_patch(Rectangle((x0 - 1.5, z), 3, 500 * t - z - 0.3, fc=BLUE, ec=INK, lw=0.7, zorder=5))
-            ax.add_patch(Polygon([(x0 - 2.8, z), (x0 + 2.8, z), (x0 + 1.5, z + 1.7), (x0 - 1.5, z + 1.7)], fc=BLUE, ec=INK, lw=0.7, zorder=6))
-        ax.set_title(f"{p['name']}: chord {1e3 * c:.0f}, spar {1e3 * b:.1f} x {1e3 * h:.1f}, aerofoil at the screws {1e3 * p['room']:.1f}, pad {1e3 * PAD[0]:.0f} x {1e3 * t:.1f} mm", loc="left", fontsize=10.5, color=INK)
-        ax.set(aspect="equal", xlim=(-60, 132), ylim=(-13, 13))
-    axs[0].annotate("spar", (3.5, 5.5), (28, 5.2), color=INK, va="center", arrowprops=dict(arrowstyle="-", color=INK, lw=0.8), zorder=9)
-    axs[0].annotate("pad, one piece with the spar", (13.5, 0.5), (28, 0.5), color=INK, va="center", arrowprops=dict(arrowstyle="-", color=INK, lw=0.8), zorder=9)
-    axs[0].annotate("two M3 countersunk screws from below", (10.5, -7.0), (28, -4.2), color=INK, va="center", arrowprops=dict(arrowstyle="-", color=INK, lw=0.8), zorder=9)
+        z = -1e3 * c * np.interp(0.3 + x * 1e-3 / c, X[:80], Y[:80])
+        for u in (-x, x):
+            ax.add_patch(Rectangle((u - 2.5, -1.5), 5, 4, fc="#d9b13b", ec=INK, lw=0.7, zorder=4))
+            ax.add_patch(Rectangle((u - 1.5, z), 3, 2.2 - z, fc=GREY, ec=INK, lw=0.7, zorder=5))
+            ax.add_patch(Polygon([(u - 2.8, z), (u + 2.8, z), (u + 1.5, z + 1.7), (u - 1.5, z + 1.7)], fc=GREY, ec=INK, lw=0.7, zorder=6))
+        ax.set_title(f"{p['name']}: chord {1e3 * c:.0f}, bar {1e3 * b:.1f} x {1e3 * h:.1f}, pad {wide:.0f} mm wide, screws at {x:.0f} mm", loc="left", fontsize=10.5, color=INK)
+        ax.set(aspect="equal", xlim=(-76, 172), ylim=(-19, 19))
+    arrow = dict(color=INK, va="center", arrowprops=dict(arrowstyle="-", color=INK, lw=0.8), zorder=9)
+    axs[0].annotate("aluminium bar", (5.0, 7.0), (36, 9.0), **arrow)
+    axs[0].annotate("printed pad, slid on and glued", (16.5, 1.8), (36, 3.0), **arrow)
+    axs[0].annotate("brass insert, pressed in from above", (14.0, -0.8), (36, -3.0), **arrow)
+    axs[0].annotate("M3 screw from below", (13.2, -9.0), (36, -9.0), **arrow)
     axs[-1].set_xlabel("square to the spar, from its axis [mm]; outline along the flow")
     save(fig, "a320_screws")
 
@@ -252,7 +281,7 @@ if __name__ == "__main__":
         from concurrent.futures import ProcessPoolExecutor
 
         with ProcessPoolExecutor(8) as pool:
-            for kind, change, rows, loaded in pool.map(_case, [(k, c) for k in ("locked", "free") for c in ("aircraft", "bar", "tip", "stiff_tip", "all")]):
+            for kind, change, rows, loaded in pool.map(_case, [(k, c) for k in ("locked", "free") for c in ("aircraft", "bar", "tip", "stiff_tip", "all", "simple")]):
                 print(f"{kind:7s}{change:10s}" + "; ".join(f"{r:4d} deg: {'flutter %.1f, ' % f if f == f else ''}divergence {d:.1f}" for r, f, d in rows), "| with load: flutter from %.2f m/s at -25 deg, from the rake %.2f deg at 37 m/s" % tuple(loaded) if loaded else "")
     elif sys.argv[1:] == ["plot"]:
         plot()

@@ -110,14 +110,19 @@ printed as last wing & 161 & 148 & 135 & 121 & 108 & 95 & 82 & \textbf{69} & \te
 \begin{itemize}
 \item First line of masses: what is left after spar, pad and screws.  Second line: the centre of mass has to lie on the spar; a bare panel has it at about 40\,\% of the chord, a rod in the nose (5\,\%) moves it to 30\,\%.  Third line: 6.1\,kg per m$^2$ of planform, the printed panels of
 \code{build\_ffwt\_nst.m}.  Panels 1 to 7 need ballast, panel 8 and the wingtip need a lighter construction.
-\item \emph{M3 screws do not fit into the spar itself}: they need a width of about 8\,mm (panels 1 to 4).  Instead a pad in the middle of every panel, one piece with the spar, $28\times10\times5$\,mm (4\,mm at the end of the wingtip), two M3 countersunk screws from below, 9\,mm in front of and behind the axis of the spar.
-\item The pads stiffen the spar by up to 8\,\%; uncompensated this raises the divergence and flutter speeds by about 3\,\%.  Between the pads $b$ and $h$ have to be 2\,\% smaller.
+\item \emph{M3 screws do not fit into the spar itself}: they need a width of about 8\,mm.  Pads milled in one piece with the spar would be difficult to make.  Instead (Figure~\ref{fig:a320screws}):
+\begin{itemize}
+\item \emph{Spar of the wing}: a plain bar with four flat faces, width 11.6 to 3.7\,mm, height 18.6 to 7.2\,mm, straight from root to hinge.  $EI_x$ and $GJ$ within 8\,\% everywhere.
+\item \emph{Eight printed pads}, slid over the bar from its thin end and glued, 12\,mm long, wings 5\,mm high, brass inserts pressed in from above so that the screws pull them into the plastic.  Even fully engaged they stiffen a bay by at most 2.4\,\%: the bar needs no correction.
+\item \emph{Wingtip}: stock bar $3\times6$\,mm on edge, the light shell glued to it, no pads and no screws; one wingtip for every rake.
+\end{itemize}
+With these parts divergence with locked wingtip changes by 2.3\,\% at most (at $\chi=-25^\circ$: 51.7 instead of 52.9\,m/s), the onset of flutter with free wingtip by 1.6\,\%; with load the band of rake without flutter is 6 to $18^\circ$ instead of 4 to $20^\circ$ (steps of $2^\circ$).
 \item A wide flat bar as in the last wing would have room for the screws, but with the right $EI_x$ its $GJ$ is 4 to 5 times too large: divergence with locked wingtip at $\chi=30^\circ$ at 66.7 instead of 80.9\,m/s, at $-60^\circ$ at 69.5 instead of 61.9\,m/s.
 \end{itemize}
 
 \begin{figure}[ht]
 \centering\includegraphics[width=0.86\linewidth]{a320_screws.png}
-\caption{Pads and M3 screws to scale, iso-Froude model.}
+\caption{Printed pads on the straight-tapered bar with M3 screws, to scale, iso-Froude model.}
 \label{fig:a320screws}
 \end{figure}
 

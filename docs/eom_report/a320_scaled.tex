@@ -328,6 +328,17 @@ Hinge: steel fork of two 2\,mm plates over the end of the bar, two ball bearings
 \label{fig:hinge}
 \end{figure}
 
+\paragraph{Flat bar with pockets} (\code{h\_bar.py}, Figure~\ref{fig:hbar}).  Pockets on top and below turn the flat bar into an H lying on its side: two rails carry the bending, the thin web keeps the torsional stiffness low.  With straight tapers from $50\times18$\,mm (rails 5.4, web 6.5\,mm) to $25\times7$\,mm (rails 1.8, web 2.0\,mm)
+bending and torsional stiffness are within 7\,\% of the scaled aircraft along the whole bar; chordwise bending is 1.7 to 2.4 times too stiff.  Mass 0.60\,kg.  The torsion constant comes from the Saint-Venant problem on a grid (square and 2:1 rectangle within 0.02\,\% of the series solutions), since the rails are too thick for the formula
+of thin walls.  The last 40\,mm are a full plate for the fork of the hinge.  With this plate included, at $\chi=-40$, $-25$, $10$, $45^\circ$: divergence 53.5, 53.0, 69.1, 82.6\,m/s (stiffness of the aircraft: 52.8, 53.0, 71.8, 83.8), flutter hanging 29.0--41.8, 30.2--37.0, none, 36.0--42.0\,m/s (29.0--42.2, 30.2--37.2, none,
+36.2--42.2).  At least 1.4\,mm remain between the rails and the surface of the wing.  Radii in the corners of the pockets and the screw holes are not included.
+
+\begin{figure}[p]
+\centering\includegraphics[angle=90,height=0.92\textheight]{a320_h_bar_A4.png}
+\caption{Flat bar with pockets.  Reduced here; \code{results/a320\_h\_bar\_A4.png} is true to its scales on A4.}
+\label{fig:hbar}
+\end{figure}
+
 \paragraph{Continuation in the rake at fixed airspeed} (Figure~\ref{fig:a320rake}).  Iso-Froude model at 32.3, 37.0 and 50.8\,m/s, iso-frequency model at 7.47, 8.53 and 11.7\,m/s: 140, 160 and 220\,m/s of the aircraft.  Rake hardly changes the steady state
 (fold angle $21$ to $24^\circ$ at 160\,m/s for $\chi\ge-25^\circ$); it changes its stability.
 \begin{itemize}

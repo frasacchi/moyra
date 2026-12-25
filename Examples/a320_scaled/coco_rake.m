@@ -29,6 +29,7 @@ for f = fieldnames(w.p)', p.(f{1}) = w.p.(f{1}); end
 [fun,X_,w0] = problem(p,w);  J = fun{2};  n = size(w.T,1);  k = w.k_speed;  file = @(x) fullfile(res,sprintf('%s_%s_%s.mat',x,kind,condition));
 top = opt.top(2-linear);  limit = opt.limit(2-linear);  speeds = opt.speeds;
 if contains(condition,'hanging') && isfield(opt,'hanging'), top = opt.hanging.top;  limit = opt.hanging.limit;  speeds = opt.hanging.speeds; end
+if startsWith(condition,'soft') && isfield(opt,'soft'), top = opt.soft.top;  limit = opt.soft.top;  speeds = opt.soft.speeds;  opt.sweepTop = top; end
 tell = @(varargin) fprintf('%s, %s: %s\n',kind,condition,sprintf(varargin{:}));
 
 if any(strcmp(steps,'speed'))
@@ -120,7 +121,7 @@ if any(strcmp(steps,'sweep'))                                                   
 			q = ep_read_solution('',run_,l);  o.V(end+1) = q.p(2);  o.unstable(end+1) = sum(real(eig(J(q.x,q.p))) > 1e-7);  [o.bend(end+1),o.fold(end+1)] = shape(p,X_(q.x),s,q.p,k);
 		end
 		for i = 1:numel(h.label)*opt.cycles
-			if any(cellfun(@(c) numel(c.V) > 2 && abs(c.V(end)-h.V_(i)) < 2,o.cycles)), continue, end   % a branch that came from another Hopf point ends here
+			if any(cellfun(@(c) any(abs(c.V-h.V_(i)) < 2 & diff(c.fold,1,1) < 3),o.cycles)), continue, end   % a branch that came from another Hopf point ends here
 			prob = coco_set(settings(coco_prob(),4,[60 0]),'cont','h0',0.1,'NPR',2,'NAdapt',2,'al_max',20,'MaxRes',10,'BP',false);
 			prob = coco_set(coco_set(prob,'coll','NTST',12,'NTSTMX',30,'TOL',1e-3),'po','bifus','off');  r = sprintf('%s_cycles_%d',run_,i);
 			try coco(ode_HB2po(prob,'',run_,h.label(i)),r,[],1,{'V','po.period'},[w.V0 V1]);  catch err, tell('%s: %s',r,err.message); end

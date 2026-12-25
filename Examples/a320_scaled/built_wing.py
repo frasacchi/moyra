@@ -2,7 +2,9 @@
 
     python built_wing.py                    # dimensions
     python built_wing.py --sets             # start values for coco_a320.m, conditions froude13_linear, froude13_hanging, froude13_horizontal (after python a320.py --export free and locked)
+    python built_wing.py --sets soft        # the same for the wing that reaches flutter and divergence below 50 m/s: soft13_linear, ...
     python built_wing.py --lower            # what brings flutter and divergence down
+    python built_wing.py --altitude         # the same wing as a model of the aircraft at a lower altitude: lighter, softer, slower, still iso-Froude
 
 Bar: width and height straight from root to hinge.  Masses, wingtip and everything else after the scaling; the stiffness of the wingtip hardly matters (spar.py check).
 """
@@ -21,10 +23,18 @@ a320.CONDITIONS.update(froude13_linear=dict(law="froude", span=SEMISPAN), froude
                        froude13_horizontal=dict(law="froude", span=SEMISPAN, gravity="tunnel", Aoa=AOA))
 
 
-def built(locked, bend=1.0, twist=1.0, tip_mass=1.0, x_ea=0.3, flare=FLARE):
-    """The model with the real bar; ``bend, twist``: factors on its bending and torsional stiffness."""
+SOFT = dict(bend=0.84**4, twist=0.84**4, flare=np.radians(15.0))  # bar 16 % slimmer, flare 15 deg: flutter and divergence within the 50 m/s of the 5 x 7 ft tunnel
+a320.CONDITIONS.update({n.replace("froude13", "soft13"): a320.CONDITIONS[n] for n in ("froude13_linear", "froude13_hanging", "froude13_horizontal")})
+AIR = {31000: 0.4417, 20000: 0.6527, 15000: 0.7708, 10000: 0.9046, 5000: 1.0555, 0: 1.225}  # altitude [ft]: density [kg/m^3], standard atmosphere
+
+
+def built(locked, bend=1.0, twist=1.0, tip_mass=1.0, x_ea=0.3, flare=FLARE, altitude=31000):
+    """The model with the real bar; ``bend, twist``: factors on its bending and torsional stiffness; ``altitude`` [ft] of the aircraft that the model represents: with the density
+    ratio r masses and stiffnesses of the model go like r, so that the sides of the bar go like r^(1/4)."""
     w = Wing(locked)
     S = factors("froude", span=SEMISPAN, aircraft=w.aircraft)["stiffness"]
+    w.aircraft.rho = AIR[altitude]
+    w.values["rho_inf"] = np.array(AIR[altitude])
     b, h = (lambda x: BAR[0] + x * (BAR[1] - BAR[0])), (lambda x: BAR[2] + x * (BAR[3] - BAR[2]))
     w.ae.system.set_distribution("wing_R", EIx=lambda x: bend * E * b(x) * h(x) ** 3 / 12 / S, GJ=lambda x: twist * SHEAR * torsion(b(x), h(x)) / S, EIz=lambda x: bend * E * h(x) * b(x) ** 3 / 12 / S)
     w.values.update({n: np.array(getattr(w.ae.p, n).value, float) for n in ("EIx_w", "GJ_w", "EIz_w")})
@@ -52,10 +62,13 @@ CASES = {"as built": {}, "bar 5 % slimmer": dict(bend=0.95**4, twist=0.95**4), "
          "flare 20 deg": dict(flare=np.radians(20)), "wingtip 10 % heavier": dict(tip_mass=1.1), "root incidence 1 deg": dict(aoa=1.0), "root incidence 7 deg": dict(aoa=7.0), "semi-span 1.0 m": dict(span=1.0)}
 
 
+ALTITUDES = {f"{h} ft": dict(altitude=h) for h in (31000, 20000, 10000, 0)} | {"10000 ft, flare 15 deg": dict(altitude=10000, flare=np.radians(15)), "10000 ft, bar 5 % slimmer": dict(altitude=10000, bend=0.95**4, twist=0.95**4)}
+
+
 def _lower(job):
     """First divergence of the wing with locked wingtip without weight; range of the folding flutter with weight."""
     name, mount, rake = job
-    kw = dict(CASES[name])
+    kw = dict({**CASES, **ALTITUDES}[name])
     aoa, span = kw.pop("aoa", 4.0), kw.pop("span", SEMISPAN)
     w = built(mount == "locked", **kw)
     if mount == "locked":
@@ -65,7 +78,7 @@ def _lower(job):
     X, bad, f = np.zeros(w.ae.nX), [], w.factor["frequency"]
     if mount == "horizontal":
         X[w.ae.system.index("R")] = -0.5
-    for U in np.arange(12.0, 56.1, 0.5):
+    for U in np.arange(10.0, 54.1, 0.5):
         try:
             X = w.ae.equilibrium(X, U_inf=U, max_step=0.15)
         except Exception:
@@ -78,21 +91,24 @@ def _lower(job):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--sets"]:
+    if sys.argv[1:2] == ["--sets"]:
         from concurrent.futures import ProcessPoolExecutor
 
         from scipy.io import savemat
 
         for kind in ("free", "locked"):
-            names = ("froude13_linear", "froude13_hanging", "froude13_horizontal")
-            savemat(HERE / "compiled" / f"A320_{kind.upper()}_C" / "more_built.mat", dict(sets=start_sets(built(kind == "locked"), kind, names)))
-    elif sys.argv[1:] == ["--lower"]:
+            soft = sys.argv[2:] == ["soft"]
+            names = [f"{'soft13' if soft else 'froude13'}_{n}" for n in ("linear", "hanging", "horizontal")]
+            savemat(HERE / "compiled" / f"A320_{kind.upper()}_C" / f"more_{'soft' if soft else 'built'}.mat", dict(sets=start_sets(built(kind == "locked", **(SOFT if soft else {})), kind, names)))
+    elif sys.argv[1:] in (["--lower"], ["--altitude"]):
+        if sys.argv[1] == "--altitude":
+            CASES = ALTITUDES
         from concurrent.futures import ProcessPoolExecutor
 
         jobs = [(n, *c) for n in CASES for c in (("locked", -25.0), ("hanging", -25.0), ("hanging", -40.0), ("horizontal", -25.0))]
         with ProcessPoolExecutor(15) as pool:
             r = dict(zip(jobs, pool.map(_lower, jobs)))
-        say = lambda v: "none" if v is None else f"{v[0]:.1f}-{v[1]:.1f}" + ("+" if v[1] > 55.4 else "")
+        say = lambda v: "none" if v is None else f"{v[0]:.1f}-{v[1]:.1f}" + ("+" if v[1] > 53.4 else "")
         print(f"{'m/s':34s}{'locked: divergence':>20s}{'flutter hanging -25':>22s}{'hanging -40':>14s}{'horizontal -25':>16s}")
         for n in CASES:
             print(f"{n:34s}{r[n, 'locked', -25.0]:20.1f}{say(r[n, 'hanging', -25.0]):>22s}{say(r[n, 'hanging', -40.0]):>14s}{say(r[n, 'horizontal', -25.0]):>16s}", flush=True)

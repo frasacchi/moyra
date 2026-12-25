@@ -1,6 +1,6 @@
 """Figures of the scaled A320neo-class wing.
 
-    python plots.py                 # all of: planform reduction map tunnel hanging built speed rake check (need the results of coco_a320.m; check also data/nastran.json, see nastran_a320.m)
+    python plots.py                 # all of: planform reduction map tunnel hanging built speed soft rake check (need the results of coco_a320.m; check also data/nastran.json, see nastran_a320.m)
 """
 import json
 import pathlib
@@ -236,20 +236,33 @@ def hanging_():
     save(fig, "a320_hanging")
 
 
-def built_():
+def built_(wing="froude13", name="built_map", low=20, note="folding flutter,\n5 Hz"):
     """The wing to be built (built_wing.py): flutter and divergence over rake and tunnel speed."""
     k = factors("froude", span=1.3, aircraft=CRAFT)["speed"]
     fig, axs = plt.subplots(1, 3, figsize=(16.4, 6.0), layout="constrained", sharey=True)
-    d = coco("map", "locked", "froude13_linear")["divergence"]
-    for ax, cond, title in zip(axs[:2], ("froude13_hanging", "froude13_horizontal"), ("wingtip free, wing hanging", "wingtip free, wing horizontal")):
+    d = coco("map", "locked", f"{wing}_linear")["divergence"]
+    for ax, cond, title in zip(axs[:2], (f"{wing}_hanging", f"{wing}_horizontal"), ("wingtip free, wing hanging", "wingtip free, wing horizontal")):
         ax.set_facecolor(STABLE)
         ax.grid(False)
+        across = []
         for chi, V, _ in flutter_curves("free", cond):
-            if k * V.min() > 65.5:  # above: very large deflections
+            if k * V.min() > low + 45.5:  # above: very large deflections
                 continue
-            if abs(abs(chi[0]) - 60) < 1 and V.max() < 301:
-                ax.fill(chi, k * V, color=FLUTTER, lw=0, zorder=1)
+            left, right = (abs(chi[e] + 60) < 1 for e in (0, -1)), (abs(chi[e] - 60) < 1 for e in (0, -1))
+            left, right = list(left), list(right)
+            if any(left) and any(right):  # from side to side: the wing is unstable between two of these
+                o = np.argsort(chi)
+                across.append(np.interp(np.linspace(-60, 60, 200), chi[o], k * V[o]))
+            else:
+                x, y = chi, k * V
+                if sum(left) + sum(right) == 1:  # leaves the map at the top
+                    e = -60 if any(left) else 60
+                    x, y = np.r_[x, x[-1], e] if (left[0] or right[0]) else np.r_[e, x[0], x], np.r_[y, 99, 99] if (left[0] or right[0]) else np.r_[99, 99, y]
+                ax.fill(x, y, color=FLUTTER, lw=0, zorder=1)
             ax.plot(chi, k * V, color=ORANGE, lw=2.8, zorder=4)
+        across.sort(key=lambda y: y.mean())
+        for a, b in zip(across[::2], across[1::2]):
+            ax.fill_between(np.linspace(-60, 60, 200), a, b, color=FLUTTER, lw=0, zorder=1)
         ax.set_title(title)
         for r in (-40, -25, 10, 45):
             ax.axvline(r, color=GREY, lw=0.8, ls=":", zorder=2)
@@ -259,23 +272,27 @@ def built_():
     axs[2].fill_between(np.asarray(d["chi"])[o], np.asarray(d["U"])[o], 100, color=REAL, lw=0)
     axs[2].plot(d["chi"], d["U"], color=VIOLET, lw=2.8)
     axs[2].set_title("wingtip locked, without weight and incidence")
-    word(axs[2], "static divergence", (-24, 61), VIOLET, fontsize=12)
+    word(axs[2], "static divergence", (-24, low + 41), VIOLET, fontsize=12)
     for ax in axs:
-        ax.set(xlim=(-60, 60), ylim=(20, 66), xlabel=RAKE)
+        ax.set(xlim=(-60, 60), ylim=(low, low + 46), xlabel=RAKE)
     axs[0].set_ylabel("tunnel airspeed [m/s]")
-    word(axs[0], "folding flutter,\n5 Hz", (-46, 38.5), RUST, fontsize=11)
-    word(axs[1], "folding flutter,\n5 Hz", (-43, 40), RUST, fontsize=11)
-    save(fig, "built_map")
+    word(axs[0], note, (-46, 38.5 if low == 20 else 24.5), RUST, fontsize=11)
+    word(axs[1], note, (-40 if low == 20 else 0, 40 if low == 20 else 24.8), RUST, fontsize=11)
+    ax.axhline(50, color=INK, lw=1.0, ls="--")
+    for ax in axs[:2]:
+        ax.axhline(50, color=INK, lw=1.0, ls="--")
+    word(ax, "top speed of the tunnel", (30, 48.8), INK, fontsize=8.5)
+    save(fig, name)
 
 
-def speed_():
+def speed_(wing="froude13", name="built_speed", limits=(16, 60)):
     """The wing to be built: fold angle and deflection over the tunnel speed, with limit cycles."""
     k = factors("froude", span=1.3, aircraft=CRAFT)["speed"]
     fig, axs = plt.subplots(2, 3, figsize=(16.4, 9.4), layout="constrained", sharex=True)
     colours = {-40: ORANGE, -25: BLUE, 10: LEAF, 45: VIOLET}
     L = 1e3 * CRAFT.L * K["froude"]["length"] * 1.3 / SPAN  # bend is given in lengths of the inner wing
-    for col, (kind, cond, title) in enumerate((("free", "froude13_hanging", "wingtip free, hanging"), ("free", "froude13_horizontal", "wingtip free, horizontal"), ("locked", None, "wingtip locked"))):
-        for c, ls in ((cond, "-"),) if cond else (("froude13_hanging", "-"), ("froude13_horizontal", "--")):
+    for col, (kind, cond, title) in enumerate((("free", f"{wing}_hanging", "wingtip free, hanging"), ("free", f"{wing}_horizontal", "wingtip free, horizontal"), ("locked", None, "wingtip locked"))):
+        for c, ls in ((cond, "-"),) if cond else ((f"{wing}_hanging", "-"), (f"{wing}_horizontal", "--")):
             for r in as_list(coco("sweep", kind, c)["out"]):
                 chi = int(round(float(r["chi"])))
                 if kind == "locked" and chi not in (-25, 10):
@@ -298,7 +315,7 @@ def speed_():
                             for side in np.atleast_2d(q["fold"] if ax is axs[0, col] else L * np.atleast_2d(q["bend"])):
                                 ax.plot(k * np.atleast_1d(q["V"]), side, color=colours[chi], lw=1.2)
         axs[0, col].set_title(title)
-        axs[1, col].set(xlabel="tunnel airspeed [m/s]", xlim=(16, 60))
+        axs[1, col].set(xlabel="tunnel airspeed [m/s]", xlim=limits)
     axs[0, 0].set_ylabel("fold angle [deg]")
     axs[1, 0].set_ylabel("height of the hinge above the wing root [mm]")
     axs[0, 2].axis("off")
@@ -306,7 +323,35 @@ def speed_():
     axs[0, 0].legend(loc="upper left")
     axs[0, 1].legend(loc="upper left")
     axs[1, 2].legend(loc="upper left")
-    save(fig, "built_speed")
+    save(fig, name)
+
+
+def soft_():
+    """Bar 16 % slimmer, flare 15 deg (built_wing.SOFT): map, and hanging over the speed."""
+    built_("soft13", "soft_map", low=8, note="folding flutter")
+    k, L = factors("froude", span=1.3, aircraft=CRAFT)["speed"], 1e3 * CRAFT.L * K["froude"]["length"] * 1.3 / SPAN
+    fig, axs = plt.subplots(1, 2, figsize=(14.0, 5.6), layout="constrained")
+    colours = {-40: ORANGE, -25: BLUE, 10: LEAF, 45: VIOLET}
+    for ax, kind, key, scale in ((axs[0], "free", "fold", 1.0), (axs[1], "locked", "bend", L)):
+        for r in as_list(coco("sweep", kind, "soft13_hanging")["out"]):
+            chi, U, v, un = int(round(float(r["chi"]))), k * np.asarray(r["V"], float), scale * np.asarray(r[key], float), np.asarray(r["unstable"], float)
+            ax.plot(U, v, color=colours[chi], lw=1.4, ls=":")
+            hopf = np.sort(k * np.atleast_1d(r["hopf"]).astype(float)) if np.size(r["hopf"]) else np.array([])
+            ends = np.r_[U[0], hopf, U[-1]]
+            for a, b in zip(ends[:-1], ends[1:]):
+                if b > a and np.interp((a + b) / 2, U, un) < 0.5:
+                    x = np.linspace(a, b, 40)
+                    ax.plot(x, np.interp(x, U, v), color=colours[chi], lw=2.6, label=f"rake {chi}°" if a == U[0] else None)
+            for q in as_list(r["cycles"]) if np.size(r["cycles"]) else []:
+                if np.size(q["V"]) > 2 and kind == "free":
+                    for side in np.atleast_2d(q["fold"]):
+                        ax.plot(k * np.atleast_1d(q["V"]), side, color=colours[chi], lw=1.2)
+        ax.axvline(50, color=INK, lw=1.0, ls="--")
+        ax.set(xlabel="tunnel airspeed [m/s]", xlim=(14, 51))
+        ax.legend(loc="upper left")
+    axs[0].set(title="wingtip free, hanging", ylabel="fold angle [deg]")
+    axs[1].set(title="wingtip locked, hanging", ylabel="height of the hinge above the wing root [mm]")
+    save(fig, "soft_speed")
 
 
 def rake_():
@@ -383,5 +428,5 @@ def check_():
 
 
 if __name__ == "__main__":
-    for step in sys.argv[1:] or ["planform", "reduction", "map", "tunnel", "hanging", "built", "speed", "rake", "check"]:
-        dict(planform=planform_, reduction=reduction_, map=map_, tunnel=tunnel_, hanging=hanging_, built=built_, speed=speed_, rake=rake_, check=check_)[step]()
+    for step in sys.argv[1:] or ["planform", "reduction", "map", "tunnel", "hanging", "built", "speed", "soft", "rake", "check"]:
+        dict(planform=planform_, reduction=reduction_, map=map_, tunnel=tunnel_, hanging=hanging_, built=built_, speed=speed_, soft=soft_, rake=rake_, check=check_)[step]()

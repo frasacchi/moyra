@@ -197,6 +197,50 @@ hinge, a wingtip of 123 instead of 96\,g.
 \label{fig:a320hanging}
 \end{figure}
 
+\paragraph{The wing to be built: iso-Froude, semi-span 1.3\,m} (\code{built\_wing.py}, Figures~\ref{fig:builtmap} and \ref{fig:builtspeed}).  Aluminium bar 1042\,mm long, straight taper from $12.8\times20.6$ to $4.1\times8.0$\,mm, 6.94\,kg with engine (2.52\,kg) and landing gear (0.74\,kg), wingtip 123\,g.
+All curves with weight, $4^\circ$ root incidence and the geometrically exact model; only the divergence curve is linear.
+\begin{itemize}
+\item \emph{Hanging}: folding flutter at 30.0--37.5\,m/s for $\chi=-25^\circ$, 28.9--42.6\,m/s for $-40^\circ$, 36.3--43.5\,m/s for $45^\circ$, none for $-19^\circ<\chi<38^\circ$.  \emph{Horizontal}: 29.9--46.5, 30.1--51.2 and 38.0--49.8\,m/s, none for $4^\circ<\chi<19^\circ$.
+\item The limit cycles begin and end with zero amplitude: closed branches, no flutter outside of the linear boundaries was found.  Largest swing of the fold angle, hanging: 7 to $44^\circ$ at $\chi=-25^\circ$, $-7$ to $60^\circ$ at $-40^\circ$; horizontal: $-14$ to $55^\circ$ and $-24$ to $64^\circ$.
+\item \emph{Wingtip locked}: divergence without load at 55.1\,m/s ($\chi=-25^\circ$).  With load (hanging) the hinge rises from 75\,mm at 33\,m/s to 204\,mm at 46\,m/s and 302\,mm at 50\,m/s, where the bent wing also begins to oscillate (50.4\,m/s).
+\end{itemize}
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{built_map.png}
+\caption{Wing to be built: flutter with weight and lift, divergence without.}
+\label{fig:builtmap}
+\end{figure}
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{built_speed.png}
+\caption{Wing to be built over the tunnel speed at fixed rakes.  At rest the hinge is 31\,mm above the root because of the incidence of the forward-swept wing.}
+\label{fig:builtspeed}
+\end{figure}
+
+\paragraph{How to bring the speeds down} (\code{built\_wing.py -{}-lower}; $\chi=-25^\circ$, m/s):
+\begin{center}\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & divergence, locked & flutter, hanging & flutter, horizontal\\
+\midrule
+as designed & 55.1 & 30.0--37.5 & 30.0--46.5\\
+bar 5\,\% slimmer & 50.7 & 28.0--33.5 & 28.0--43.5\\
+bar 10\,\% slimmer & 46.2 & 26.0--29.5 & 26.0--41.0\\
+bar 16\,\% slimmer & 41.0 & none & 23.5--37.0\\
+only torsion softer by a third & 53.4 & 29.5--37.0 & 29.5--46.0\\
+spar line at 40\,\% of the chord & 50.3 & 29.0--37.5 & 29.0--45.5\\
+flare $15^\circ$ instead of $10^\circ$ & 55.1 & 24.0--35.0 & 24.5--41.5\\
+flare $20^\circ$ & 55.1 & 20.5--32.0 & 20.5--37.0\\
+root incidence $7^\circ$ instead of $4^\circ$ & 55.1 & 27.0--35.0 & 27.5--41.0\\
+semi-span 1.0 instead of 1.3\,m & 48.3 & 26.5--32.5 & 26.5--40.5\\
+\midrule
+bar 10\,\% slimmer, flare $15^\circ$ & 46.2 & 21.0--28.0 & 21.0--36.0\\
+bar 10\,\% slimmer, flare $20^\circ$ & 46.2 & 17.5--26.0 & 17.5--32.0\\
+bar 16\,\% slimmer, flare $20^\circ$ & 41.0 & 16.0--22.0 & 16.0--29.0\\
+\bottomrule
+\end{tabular}
+\end{center}
+Bending stiffness sets the divergence, flare the onset of flutter.  Any change except the size departs from the scaled aircraft: a slimmer bar makes the wing too heavy for its stiffness (10\,\%: 1.5 times), which removes the flutter of the hanging wing at small rakes first; with more flare it is another hinge.
+
 \paragraph{Continuation in the rake at fixed airspeed} (Figure~\ref{fig:a320rake}).  Iso-Froude model at 32.3, 37.0 and 50.8\,m/s, iso-frequency model at 7.47, 8.53 and 11.7\,m/s: 140, 160 and 220\,m/s of the aircraft.  Rake hardly changes the steady state
 (fold angle $21$ to $24^\circ$ at 160\,m/s for $\chi\ge-25^\circ$); it changes its stability.
 \begin{itemize}

@@ -1,0 +1,100 @@
+"""The wing to be built: iso-Froude, semi-span 1.3 m at the rake -25 deg, straight-tapered aluminium bar.
+
+    python built_wing.py                    # dimensions
+    python built_wing.py --sets             # start values for coco_a320.m, conditions froude13_linear, froude13_hanging, froude13_horizontal (after python a320.py --export free and locked)
+    python built_wing.py --lower            # what brings flutter and divergence down
+
+Bar: width and height straight from root to hinge.  Masses, wingtip and everything else after the scaling; the stiffness of the wingtip hardly matters (spar.py check).
+"""
+import sys
+
+import numpy as np
+
+import a320
+from a320 import AOA, FLARE, G, HERE, Aircraft, Wing, events, factors, start_sets
+from spar import E, THICKNESS, torsion
+from spar import G as SHEAR
+
+SEMISPAN = 1.3
+BAR = (12.8e-3, 4.1e-3, 20.6e-3, 8.0e-3)  # width at root and hinge, height at root and hinge
+a320.CONDITIONS.update(froude13_linear=dict(law="froude", span=SEMISPAN), froude13_hanging=dict(law="froude", span=SEMISPAN, gravity="tunnel", mount="hanging", Aoa=AOA),
+                       froude13_horizontal=dict(law="froude", span=SEMISPAN, gravity="tunnel", Aoa=AOA))
+
+
+def built(locked, bend=1.0, twist=1.0, tip_mass=1.0, x_ea=0.3, flare=FLARE):
+    """The model with the real bar; ``bend, twist``: factors on its bending and torsional stiffness."""
+    w = Wing(locked)
+    S = factors("froude", span=SEMISPAN, aircraft=w.aircraft)["stiffness"]
+    b, h = (lambda x: BAR[0] + x * (BAR[1] - BAR[0])), (lambda x: BAR[2] + x * (BAR[3] - BAR[2]))
+    w.ae.system.set_distribution("wing_R", EIx=lambda x: bend * E * b(x) * h(x) ** 3 / 12 / S, GJ=lambda x: twist * SHEAR * torsion(b(x), h(x)) / S, EIz=lambda x: bend * E * h(x) * b(x) ** 3 / 12 / S)
+    w.values.update({n: np.array(getattr(w.ae.p, n).value, float) for n in ("EIx_w", "GJ_w", "EIz_w")})
+    w.values["rho_f"] = tip_mass * w.values["rho_f"]
+    w.ae.set_values(x_ea=x_ea, Lambda=-flare)
+    return w
+
+
+def dimensions():
+    a = Aircraft()
+    f = factors("froude", span=SEMISPAN, aircraft=a)
+    k, m = 1e3 * f["length"], 1e3 * f["mass"]
+    c = k * np.array(a.chord)
+    print(f"chords {c[0]:.0f} (root), {c[1]:.1f} (hinge), {c[2]:.1f} (end) mm; thickness {', '.join(f'{v * t:.1f}' for v, t in zip(c, THICKNESS))} mm")
+    print(f"root of the swept wing at {k * a.y0:.0f}, hinge at {k * a.y1:.0f} mm from the wall; span {k * a.y1 + k * a.stick * np.cos(np.radians(25)):.0f} mm at the rake -25 deg, {k * (a.y1 + a.stick):.0f} mm at 0 deg")
+    print(f"bar {k * a.L:.0f} mm long, {1e3 * BAR[0]:.1f} x {1e3 * BAR[2]:.1f} at the root, {1e3 * BAR[1]:.1f} x {1e3 * BAR[3]:.1f} mm at the hinge")
+    x = np.linspace(0, 1, 50)
+    err = np.array([(E * b * h**3 / 12 / f["stiffness"] / a.beam["EIx"](t) - 1, SHEAR * torsion(b, h) / f["stiffness"] / a.beam["GJ"](t) - 1) for t, b, h in zip(x, BAR[0] + x * (BAR[1] - BAR[0]), BAR[2] + x * (BAR[3] - BAR[2]))])
+    print(f"stiffness of the bar against the scaled aircraft: bending {100 * err[:, 0].min():.1f} to {100 * err[:, 0].max():.1f} %, torsion {100 * err[:, 1].min():.1f} to {100 * err[:, 1].max():.1f} %")
+    print(f"mass {m * 12978.1 / 1e3:.2f} kg with engine {m * a.lumps['engine'][0]:.0f} g, landing gear {m * a.lumps['gear'][0]:.0f} g; wingtip {m * a.m_tip:.0f} g; tunnel speed = {f['speed']:.4f} x aircraft speed")
+
+
+CASES = {"as built": {}, "bar 5 % slimmer": dict(bend=0.95**4, twist=0.95**4), "bar 10 % slimmer": dict(bend=0.9**4, twist=0.9**4), "bar 16 % slimmer": dict(bend=0.5, twist=0.5),
+         "only bending softer (x 0.66)": dict(bend=0.9**4), "only torsion softer (x 0.66)": dict(twist=0.9**4), "spar line at 40 % of the chord": dict(x_ea=0.4), "flare 15 deg": dict(flare=np.radians(15)),
+         "flare 20 deg": dict(flare=np.radians(20)), "wingtip 10 % heavier": dict(tip_mass=1.1), "root incidence 1 deg": dict(aoa=1.0), "root incidence 7 deg": dict(aoa=7.0), "semi-span 1.0 m": dict(span=1.0)}
+
+
+def _lower(job):
+    """First divergence of the wing with locked wingtip without weight; range of the folding flutter with weight."""
+    name, mount, rake = job
+    kw = dict(CASES[name])
+    aoa, span = kw.pop("aoa", 4.0), kw.pop("span", SEMISPAN)
+    w = built(mount == "locked", **kw)
+    if mount == "locked":
+        U = np.arange(20.0, 75.0, 0.1)
+        return next((u for u, f, s in events(U, w.set("froude", span=span, rake=rake).roots(U)) if f < 1e-3 and s > 0), np.nan)
+    w.set("froude", span=span, gravity="tunnel", mount=mount, Aoa=np.radians(aoa), rake=rake)
+    X, bad, f = np.zeros(w.ae.nX), [], w.factor["frequency"]
+    if mount == "horizontal":
+        X[w.ae.system.index("R")] = -0.5
+    for U in np.arange(12.0, 56.1, 0.5):
+        try:
+            X = w.ae.equilibrium(X, U_inf=U, max_step=0.15)
+        except Exception:
+            break
+        r = np.linalg.eigvals(w.ae.jacobian(X, U_inf=U))
+        r = r[(r.imag > 0.3 * f) & (r.imag < 2 * np.pi * 1.8 * f)]
+        if r.real.max() > 1e-6:
+            bad.append(U)
+    return (min(bad), max(bad)) if bad else None
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--sets"]:
+        from concurrent.futures import ProcessPoolExecutor
+
+        from scipy.io import savemat
+
+        for kind in ("free", "locked"):
+            names = ("froude13_linear", "froude13_hanging", "froude13_horizontal")
+            savemat(HERE / "compiled" / f"A320_{kind.upper()}_C" / "more_built.mat", dict(sets=start_sets(built(kind == "locked"), kind, names)))
+    elif sys.argv[1:] == ["--lower"]:
+        from concurrent.futures import ProcessPoolExecutor
+
+        jobs = [(n, *c) for n in CASES for c in (("locked", -25.0), ("hanging", -25.0), ("hanging", -40.0), ("horizontal", -25.0))]
+        with ProcessPoolExecutor(15) as pool:
+            r = dict(zip(jobs, pool.map(_lower, jobs)))
+        say = lambda v: "none" if v is None else f"{v[0]:.1f}-{v[1]:.1f}" + ("+" if v[1] > 55.4 else "")
+        print(f"{'m/s':34s}{'locked: divergence':>20s}{'flutter hanging -25':>22s}{'hanging -40':>14s}{'horizontal -25':>16s}")
+        for n in CASES:
+            print(f"{n:34s}{r[n, 'locked', -25.0]:20.1f}{say(r[n, 'hanging', -25.0]):>22s}{say(r[n, 'hanging', -40.0]):>14s}{say(r[n, 'horizontal', -25.0]):>16s}", flush=True)
+    else:
+        dimensions()

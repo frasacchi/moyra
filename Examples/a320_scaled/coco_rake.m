@@ -3,7 +3,7 @@ function coco_rake(here,kind,conditions,steps,coco_dir,opt)
 %
 %   here     folder of the study: compiled/<prefix>_<KIND>_C with start.mat, results/, runs/
 %   opt      prefix; start: rake of the first run [deg]; range: of the rake; low, limit, top: airspeeds V where maps begin and end and where the first run ends, [without load, with load];
-%            hanging: top, limit and speeds for the hanging wing, which its weight keeps stable longer; speeds: airspeeds V of the runs over the rake; scan: airspeeds V searched for divergence; chi: rakes at which the step 'states' saves limit cycles
+%            sweep, sweepTop, cycles: rakes and highest V of the step 'sweep', whether it follows limit cycles;  hanging: top, limit and speeds for the hanging wing, which its weight keeps stable longer; speeds: airspeeds V of the runs over the rake; scan: airspeeds V searched for divergence; chi: rakes at which the step 'states' saves limit cycles
 %
 % V is the airspeed in a unit that gives it the size of the rake in degrees: airspeed = k_speed*V.
 if ischar(conditions), conditions = {conditions}; end
@@ -11,8 +11,10 @@ if ischar(steps), steps = {steps}; end
 run(fullfile(coco_dir,'startup.m'));
 res = fullfile(here,'results');  if ~isfolder(res), mkdir(res); end
 name = [opt.prefix '_' upper(kind) '_C'];  folder = fullfile(here,'compiled',name);  addpath(folder);
-s = load(fullfile(folder,'start.mat'));  more = fullfile(folder,'more.mat');                 % more.mat: conditions added after the export
-if isfile(more), m = load(more);  for f = fieldnames(m.sets)', s.sets.(f{1}) = m.sets.(f{1}); end, end
+s = load(fullfile(folder,'start.mat'));
+for e = dir(fullfile(folder,'more*.mat'))'                                         % conditions added after the export
+	m = load(fullfile(folder,e.name));  for f = fieldnames(m.sets)', s.sets.(f{1}) = m.sets.(f{1}); end
+end
 for c = conditions
 	work = fullfile(here,'runs',[kind '_' c{1}]);  if ~isfolder(work), mkdir(work); end
 	old = cd(work);  restore = onCleanup(@() cd(old));
@@ -106,6 +108,31 @@ if any(strcmp(steps,'cycles'))
 		tell('%s%s',run_,sprintf('  %.1f deg: %.2f Hz, fold %.0f to %.0f deg;',[c.chi(j); 1./c.period(j); c.fold(:,j)]));
 	end
 	save(file('cycles'),'out')
+end
+
+if any(strcmp(steps,'sweep'))                                                          % airspeed at fixed rakes, with limit cycles from every Hopf point
+	chis = opt.sweep;  V1 = opt.sweepTop;  out = cell(1,numel(chis));  work = pwd;  setup = path;
+	parfor j_ = 1:numel(chis)
+		path(setup);  cd(work);  run_ = sprintf('sweep_%d',chis(j_)+100);
+		b = coco(ode_isol2ep(settings(coco_prob(),5,400),'',fun{:},zeros(n,1),par,[chis(j_); w.V0]),run_,[],1,{'V','ep.test.USTAB'},[w.V0-3 V1]);
+		h = hopf_points(b,J,k,run_,w0);  o = struct('chi',chis(j_),'V',[],'fold',[],'bend',[],'unstable',[],'hopf',h.V_,'cycles',{{}});
+		for l = [b{2:end,strcmp(b(1,:),'LAB')}]
+			q = ep_read_solution('',run_,l);  o.V(end+1) = q.p(2);  o.unstable(end+1) = sum(real(eig(J(q.x,q.p))) > 1e-7);  [o.bend(end+1),o.fold(end+1)] = shape(p,X_(q.x),s,q.p,k);
+		end
+		for i = 1:numel(h.label)*opt.cycles
+			if any(cellfun(@(c) numel(c.V) > 2 && abs(c.V(end)-h.V_(i)) < 2,o.cycles)), continue, end   % a branch that came from another Hopf point ends here
+			prob = coco_set(settings(coco_prob(),4,[60 0]),'cont','h0',0.1,'NPR',2,'NAdapt',2,'al_max',20,'MaxRes',10,'BP',false);
+			prob = coco_set(coco_set(prob,'coll','NTST',12,'NTSTMX',30,'TOL',1e-3),'po','bifus','off');  r = sprintf('%s_cycles_%d',run_,i);
+			try coco(ode_HB2po(prob,'',run_,h.label(i)),r,[],1,{'V','po.period'},[w.V0 V1]);  catch err, tell('%s: %s',r,err.message); end
+			b = coco_bd_read(r);  c = struct('V',[],'period',[],'fold',[],'bend',[]);
+			for l = sort([b{2:end,strcmp(b(1,:),'LAB')}])
+				q = po_read_solution('',r,l);  [z,f] = shape(p,X_(q.xbp'),s,q.p,k);  c.V(end+1) = q.p(2);  c.period(end+1) = q.T/w0;  c.fold(:,end+1) = [min(f); max(f)];  c.bend(:,end+1) = [min(z); max(z)];
+			end
+			o.cycles{end+1} = c;
+		end
+		out{j_} = o;  tell('rake %.0f deg: Hopf points at %s m/s',chis(j_),mat2str(k*h.V_,4));
+	end
+	save(file('sweep'),'out','k')
 end
 
 if any(strcmp(steps,'states'))

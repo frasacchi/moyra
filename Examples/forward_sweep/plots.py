@@ -1,6 +1,6 @@
 """Figures of the forward-swept tunnel wing.
 
-    python plots.py                        # all of: planform roots film (Python only), map (needs the results of coco_fsw.m)
+    python plots.py                        # all of: planform roots split film (Python only), map (needs the results of coco_fsw.m)
     python control.py map time             # limits with feedback, answer to a gust
 """
 import pathlib
@@ -126,13 +126,13 @@ def planform_():
 # ---------------------------------------------------------------------- without control
 def regions(kind, U, lev):
     """0 stable, 1 flutter, 2 dynamic divergence, 3 growth without oscillation; brute-force eigenvalues, independent of the COCO curves."""
-    w, out = linear(kind), np.zeros((lev.size, U.size), int)
-    for i, l in enumerate(lev):
-        r = np.linalg.eigvals(w.matrices(U, 10.0**l)[0])
-        up = r.real > 1e-6
-        f = np.abs(r.imag) / (2 * np.pi)
-        out[i] = np.where((up & (f < 1e-6)).any(1), 3, np.where((up & (f >= 1e-6) & (f < SPLIT)).any(1), 2, np.where((up & (f >= SPLIT)).any(1), 1, 0)))
-    return out
+    w = linear(kind)
+    return np.array([sort_roots(np.linalg.eigvals(w.matrices(U, 10.0**l)[0])) for l in lev])
+
+
+def sort_roots(r):
+    up, f = r.real > 1e-6, np.abs(r.imag) / (2 * np.pi)
+    return np.where((up & (f < 1e-6)).any(1), 3, np.where((up & (f >= 1e-6) & (f < SPLIT)).any(1), 2, np.where((up & (f >= SPLIT)).any(1), 1, 0)))
 
 
 SPLIT = 2.02  # [Hz] between the frequencies of dynamic divergence and of flutter
@@ -174,6 +174,85 @@ def map_open():
     word(axs[1], "dynamic\ndivergence", (63.5, 0.45), RUST, fontsize=11)
     axs[1].set_ylabel("")
     save(fig, "fsw_map")
+
+
+def _split_row(kind, U, mass, friction):
+    """Regions over the airspeed; airspeed and frequency [Hz] of the first slow instability; ``friction``: matrix or 0."""
+    r = np.linalg.eigvals(linear(kind).matrices(U, mass)[0] + friction)
+    slow = np.where(np.abs(r.imag) < SPLIT * 2 * np.pi, r.real, -np.inf)
+    g = slow.max(1)
+    i = int(np.argmax(g > 1e-6))
+    if not g[i] > 1e-6 or i == 0:
+        return sort_roots(r), np.nan, np.nan
+    return sort_roots(r), U[i - 1] - g[i - 1] / (g[i] - g[i - 1]) * (U[i] - U[i - 1]), abs(r[i, slow[i].argmax()].imag) / (2 * np.pi)
+
+
+def _split_part(job):
+    """Some lines of one map; levels in decades of the mass ratio, or of the friction with a carriage as heavy as the wing.  Between two lines of different kind: the split itself, ``(level, airspeed)``."""
+    kind, over_mass, U, lev = job
+    D = None if over_mass else linear(kind).friction(1.0)
+    row = lambda l, u: _split_row(kind, u, 10.0**l, 0.0) if over_mass else _split_row(kind, u, 1.0, 10.0**l * D)
+    rows, split = [row(l, U) for l in lev], None
+    for a, b, p, q in zip(lev[:-1], lev[1:], rows[:-1], rows[1:]):
+        if np.isfinite([p[1], q[1]]).all() and (p[2] < 1e-6) != (q[2] < 1e-6):
+            fine = np.arange(min(p[1], q[1]) - 1.5, max(p[1], q[1]) + 1.5, 0.05)
+            for _ in range(8):
+                m = 0.5 * (a + b)
+                r = row(m, fine)
+                a, b = (m, b) if (r[2] < 1e-6) == (p[2] < 1e-6) else (a, m)
+            split = 0.5 * (a + b), r[1]
+    return rows[:-1], split
+
+
+def split_():
+    """Where static divergence ends and dynamic divergence begins: over the mass of the carriage, and over its friction (two minutes, most of it for the equations of motion)."""
+    from multiprocessing import Pool
+
+    U = np.linspace(20.0, 80.0, 241)
+    mass, friction = np.linspace(-1, 3, 121), np.linspace(0, 3, 121)  # decades
+    jobs = [(k, lev is mass, U, np.append(lev[a : b + 1], [] if b < 120 else lev[-1])) for lev in (mass, friction) for k in KINDS for a, b in zip(range(0, 120, 30), range(30, 121, 30))]
+    with Pool(len(jobs)) as p:
+        parts = p.map(_split_part, jobs, chunksize=1)
+    rows, splits = [r for part, _ in parts for r in part], [next((s for _, s in parts[4 * i : 4 * i + 4] if s), None) for i in range(4)]
+    n = mass.size
+    fig, axs = plt.subplots(2, 2, figsize=(14.6, 11.0), layout="constrained")
+    for j, ax in enumerate(axs.T.ravel()):
+        lev, part, kind = (mass, friction)[j // 2], rows[j * n : (j + 1) * n], KINDS[j % 2]
+        z, V, f = np.array([r[0] for r in part]), np.array([r[1] for r in part]), np.array([r[2] for r in part])
+        ax.pcolormesh(U, lev, z, cmap=ListedColormap([STABLE, FLUTTER, DYNAMIC, REAL]), vmin=-0.5, vmax=3.5, shading="nearest", rasterized=True, zorder=0)
+        static = f < 1e-6
+        for on, colour in ((static, "#6a3fb5"), (~static, ORANGE)):
+            x, y = V[on], lev[on]
+            if splits[j]:  # both curves end in the split
+                k = np.argsort(np.append(y, splits[j][0]))
+                x, y = np.append(x, splits[j][1])[k], np.append(y, splits[j][0])[k]
+            ax.plot(x, y, color=colour, lw=3.2, zorder=4)
+        if splits[j]:
+            ax.plot(*splits[j][::-1], "*", ms=19, mfc="w", mec=INK, mew=1.5, zorder=9)
+            print(f"wingtip {kind}: split at {'mass ratio' if j < 2 else 'friction [N s/m]'} {10 ** splits[j][0]:.3g}, {splits[j][1]:.1f} m/s")
+        low = linear(kind).limit(np.inf, control=False)
+        ax.set(xlim=(20, 80), ylim=(lev[-1], lev[0]), xlabel="airspeed [m/s]", ylabel="carriage mass / wing mass" if j < 2 else "friction of the carriage [N s/m]",
+               title=f"{TITLE[kind]}, " + ("no friction" if j < 2 else "carriage as heavy as the wing"))
+        t = np.arange(lev[0], lev[-1] + 0.5)
+        ax.yaxis.set_major_locator(FixedLocator(t))
+        ax.set_yticklabels([f"{10.0**x:g}" for x in t])
+        ax.grid(False)
+        ax.axvline(low, color="#6a3fb5", lw=1.1, ls="--", zorder=3)
+        ax.text(low - 0.6, lev[-1] - 0.05 * np.ptp(lev), f"root fixed {low:.1f}", color="#6a3fb5", ha="right", path_effects=HALO)
+    word(axs[0, 0], "stable", (28, 0.6), LEAF, fontsize=13)
+    word(axs[0, 0], "starts as an oscillation:\ndynamic divergence", (55, 0.42), RUST, fontsize=11)
+    word(axs[0, 0], "grows without oscillating", (62, 1.9), "#6a3fb5", fontsize=11)
+    word(axs[1, 0], "stable", (40, 1.2), LEAF, fontsize=13)
+    word(axs[1, 0], "flutter", (26, -0.2), INK, fontsize=11)
+    word(axs[1, 0], "dynamic\ndivergence", (62, 0.35), RUST, fontsize=11)
+    word(axs[1, 0], "grows without\noscillating", (67, 1.9), "#6a3fb5", fontsize=11)
+    word(axs[0, 1], "stable", (30, 0.9), LEAF, fontsize=13)
+    word(axs[0, 1], "dynamic\ndivergence", (60, 0.3), RUST, fontsize=11)
+    word(axs[0, 1], "static divergence", (62, 2.0), "#6a3fb5", fontsize=11)
+    word(axs[1, 1], "stable", (42, 0.9), LEAF, fontsize=13)
+    word(axs[1, 1], "dynamic\ndivergence", (68, 0.3), RUST, fontsize=11)
+    word(axs[1, 1], "static divergence", (66, 2.0), "#6a3fb5", fontsize=11)
+    save(fig, "fsw_split")
 
 
 def follow(kind, mass, s0, U0, U, control_on=False):
@@ -363,5 +442,5 @@ def film_(out=None):
 
 
 if __name__ == "__main__":
-    for step in sys.argv[1:] or ["planform", "roots", "map", "film"]:
-        dict(planform=planform_, roots=roots_, map=map_open, film=film_)[step]()
+    for step in sys.argv[1:] or ["planform", "roots", "split", "map", "film"]:
+        dict(planform=planform_, roots=roots_, split=split_, map=map_open, film=film_)[step]()

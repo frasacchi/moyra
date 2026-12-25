@@ -100,6 +100,11 @@ class Wing:
         M = np.tensordot(V, P, 1) + np.tensordot(V / (1 + k * mass)[:, None], D, 1)
         return M[:, :, :-2], M[:, :, -2:]
 
+    def friction(self, mass):
+        """Matrix to add to ``A`` per N s/m of friction between carriage and ground; the same at all airspeeds."""
+        A = [self.ae.jacobian(self.X, U_inf=30.0, m_b=mass * WING, d_plunge=d) for d in (0.0, 1.0)]
+        return (A[1] - A[0])[np.ix_(self.keep, self.keep)]
+
     def loop(self, U, mass, surface, delay=DELAY, power=1.0, lift=1.0):
         """Wing, actuator and delay (Pade): ``(F, G, H)`` of ``x' = F x + G (gains . H x)``; ``power``: factor on the loads of the flap, ``lift``: on the lift-curve slope."""
         U = np.atleast_1d(np.asarray(U, float))

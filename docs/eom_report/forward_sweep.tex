@@ -45,6 +45,32 @@ zero at 70\,m/s (Figure~\ref{fig:fswroots}).  Two merging real roots, as for the
 \label{fig:fswroots}
 \end{figure}
 
+\paragraph{Where static divergence ends and dynamic divergence begins} (\code{python plots.py split}; Figure~\ref{fig:fswsplit}).  Static divergence has not disappeared.  Locked wingtip:
+\begin{itemize}
+\item \emph{Over the airspeed}, for a given carriage.  The instability starts as an oscillation, and at a higher airspeed the pair splits into two real roots; from there on the wing bends away without oscillating:
+\begin{center}\small
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+$m_c/m_w$ & 0.5 & 1 & 2 & 5 & 10 & 100 & fixed\\
+\midrule
+oscillation starts [m/s] & 63.2 & 46.5 & 40.5 & 37.6 & 36.8 & 36.2 & --\\
+growth without oscillation from [m/s] & 73.2 & 70.1 & 63.7 & 54.3 & 48.6 & 39.6 & 36.1\\
+\bottomrule
+\end{tabular}
+\end{center}
+\item \emph{Over the mass.}  A second static limit does not depend on the mass at all: at 73.4\,m/s a steady climb of the free wing, with constant speed, starts to run away.  Carriages lighter than $0.40\,m_w$ reach it first, their divergence is static.  At $0.40\,m_w$ both limits meet
+with two zero roots.
+\item \emph{Friction on the carriage}, $d$ in N\,s/m, brings static divergence back because the climb is slowed down.  With $m_c=m_w$ the change happens at $d=7.1$\,N\,s/m and 59.3\,m/s (free wingtip: 14.4\,N\,s/m, 69.0\,m/s).  A rig that is to show dynamic divergence needs a carriage with clearly less friction.
+\item \emph{A spring}, however soft, brings static divergence back at exactly 36.1\,m/s, because a steady deflection can be held again (checked from 0.1 to 1000\,N/m).  With 1\,N/m the motion doubles only every 30\,s at 42\,m/s, so that the oscillation wins in practice.
+\end{itemize}
+With the free wingtip the climb runs away at 98.9\,m/s, far above the flutter that ends the useful range.
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{fsw_split.png}
+\caption{Kind of the first instability over the mass of the carriage without friction (left) and over its friction (right).  Star: two zero roots.  Colours: eigenvalues on a grid.}
+\label{fig:fswsplit}
+\end{figure}
+
 \paragraph{Limit cycles do not help.}  The cycles from the points of dynamic divergence stay at almost the same airspeed up to very large bending: with the locked wingtip and $m_c=m_w$ the end of the inner wing moves by 45\,\% of the inner span at
 45.6\,m/s, below the critical 46.5\,m/s.  The geometric stiffening of the wing does not catch the motion.  The flutter cycles of the free wingtip are limited: they connect 17.2 and 36.2\,m/s, with fold angles up to about 41$^\circ$.
 

@@ -55,6 +55,26 @@ def test_divergence_becomes_dynamic(w):
     assert crossings(w, 1.0, U, (2.0, 4.0)) == (pytest.approx([17.21, 36.22], abs=0.05) if w.kind == "free" else [])
 
 
+def test_split_between_static_and_dynamic_divergence(w):
+    """Locked wingtip: a light carriage and a carriage with friction diverge statically; without friction the pair splits into two real roots at a higher airspeed."""
+    if w.kind == "free":
+        pytest.skip("flutter comes first")
+    U = np.arange(30.0, 76.0, 0.5)
+
+    def first(mass, friction=0.0):
+        r = np.linalg.eigvals(w.matrices(U, mass)[0] + friction * w.friction(mass))
+        i = int(np.argmax(r.real.max(1) > 1e-6))
+        return U[i], abs(r[i, r[i].real.argmax()].imag), r
+
+    u, om, _ = first(0.35)
+    assert u == pytest.approx(73.4, abs=0.5) and om < 1e-6
+    u, om, r = first(1.0)
+    assert u == pytest.approx(46.5, abs=0.5) and om > 5.0
+    real = ((r.real > 1e-6) & (np.abs(r.imag) < 1e-9)).sum(1)
+    assert U[int(np.argmax(real == 2))] == pytest.approx(70.1, abs=0.5)
+    assert first(1.0, 5.0)[1] > 1.0 and first(1.0, 9.0)[1] < 1e-6  # friction [N s/m] on both sides of the split at 7.1
+
+
 def test_feedback(w):
     """One law with constant gains: stable from 4 m/s up to these airspeeds, for all carriage masses and with delay, flap loads and lift changed."""
     least = dict(locked=60.0, free=57.5)[w.kind]

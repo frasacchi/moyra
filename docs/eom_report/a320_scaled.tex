@@ -3,7 +3,7 @@
 \label{sec:a320}
 \begin{incode}
 \code{Examples/a320\_scaled/}: \code{a320\_data.m} (planform and masses of the aircraft of \code{parfor\_paramStudy\_a320neo.m}),
-\code{a320\_reduction.m} (its stiffness, out of the Nastran deck), \code{a320.py} (model, scaling, export), \code{coco\_a320.m} (continuation), \code{spar.py} (dimensions of the spar), \code{nastran\_a320.m} (reference), \code{plots.py}; tests
+\code{a320\_reduction.m} (its stiffness, out of the Nastran deck), \code{a320.py} (model, scaling, export), \code{coco\_a320.m} (continuation), \code{spar.py} (dimensions of the spar), \code{assembly.py} (A4 sheet of the parts, true to size), \code{nastran\_a320.m} (reference), \code{plots.py}; tests
 \code{test\_a320\_scaled.py}, \code{test\_wing\_options.py}.  The aircraft data are not in the repository.
 \end{incode}
 
@@ -124,6 +124,12 @@ With these parts divergence with locked wingtip changes by 2.3\,\% at most (at $
 \centering\includegraphics[width=0.86\linewidth]{a320_screws.png}
 \caption{Printed pads on the straight-tapered bar with M3 screws, to scale, iso-Froude model.}
 \label{fig:a320screws}
+\end{figure}
+
+\begin{figure}[p]
+\centering\includegraphics[angle=90,height=0.92\textheight]{a320_assembly_A4.png}
+\caption{How the parts come together.  Reduced here; the file \code{results/a320\_assembly\_A4.png} is true to size on A4.}
+\label{fig:a320assembly}
 \end{figure}
 
 \paragraph{The mass of the wingtip decides.}  Rake angles without folding flutter at any airspeed from 110 to 245\,m/s of the aircraft, scanned from $-12^\circ$ to $30.5^\circ$ in steps of $2.5^\circ$ (\code{spar.py tipmass}):

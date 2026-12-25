@@ -37,9 +37,11 @@ class Segment:
     planform : 3x3 orientation of the undeformed body in the world axes without the root angle of attack (sympy).
     length, chord_in, chord_out : sympy expressions; the chord is linear in between.
     hinge : the revolute joint at the outboard end, whose flared line bounds the last strip and the first one of the next segment.
+    start : ``y`` of the inboard end in the axes of a rigid body.
     """
 
-    def __init__(self, body, planform, nodes, length, chord_in, chord_out, hinge=None):
+    def __init__(self, body, planform, nodes, length, chord_in, chord_out, hinge=None, start=0):
+        self.start = start
         self.body, self.planform, self.nodes = body, sp.Matrix(planform), [float(a) for a in nodes]
         self.length, self.chord_in, self.chord_out, self.hinge = length, chord_in, chord_out, hinge
 
@@ -49,7 +51,7 @@ class Segment:
     def anchor(self, tape, s):
         if isinstance(self.body, SymbolicBeam):
             return self.body.anchor(tape, "root" if s == 0 else ("tip" if s == 1 else s))
-        return self.body.anchor(tape, "tip", (0, self.length * sp.Float(s), 0))
+        return self.body.anchor(tape, "tip", (0, self.start + self.length * sp.Float(s), 0))
 
 
 class LiftingLine:
@@ -58,6 +60,8 @@ class LiftingLine:
     surfaces : list of ``(side, [segments from the root outwards])`` with ``side`` = +1 (right, towards +y) or -1 (left).
     image : reflect the wake at the plane ``y = 0`` (tunnel wall / symmetric flow); use it for a single half wing.
     induced : ``False`` gives two-dimensional strip theory.
+    bound : also count the bound vortices, which matter for swept and kinked wings.  The downwash is then that of the complete horseshoe vortices at the 3/4 chord less the part of
+        the strip's own two-dimensional section, ``Gamma / (pi c)``: in steady flow this is Weissinger's method.  Needs ``cna = 2 pi`` and ``kappa_a = 1``.
 
     Parameters: ``U_inf, rho_inf, a_inf``, ``u_v`` (direction of the flow, unit vector along ``x``: ``(1, 0, 0)`` with ``z`` up), ``x_ea``
     (beam axis as fraction of the chord from the leading edge), ``k_ea`` (0: that fraction everywhere; 1: the distance ``x_ea c_root``
@@ -68,8 +72,8 @@ class LiftingLine:
     for plots only (:meth:`AeroelasticSystem.mesh`).
     """
 
-    def __init__(self, system, surfaces, image=True, induced=True):
-        self.system, self.surfaces, self.image, self.induced = system, surfaces, image, induced
+    def __init__(self, system, surfaces, image=True, induced=True, bound=False):
+        self.system, self.surfaces, self.image, self.induced, self.bound = system, surfaces, image, induced, bound and induced
         p, tape = system.p, system.tape
         let = tape.let
         U = _symbol(p, "U_inf", 10.0, "airspeed")
@@ -82,7 +86,7 @@ class LiftingLine:
         self.N = N = sum(len(g.nodes) - 1 for _, seg in surfaces for g in seg)
         kappa = _vector(p, "kappa_a", [1.0] * N, "planform factor of the lift-curve slope of every strip")
         flow = U * u
-        out = {k: [] for k in ("ez", "Pm", "Pn", "vx", "vz", "V2", "rate", "c", "xle", "ds", "cn", "QF", "QM")}
+        out = {k: [] for k in ("ez", "Pm", "Pn", "Pc", "vx", "vz", "V2", "rate", "c", "xle", "ds", "cn", "QF", "QM")}
         mesh = {k: [] for k in ("LE", "TE", "EA")}
         rows, j0, k0 = [], 0, 0
         nn = N + len(surfaces)
@@ -148,6 +152,7 @@ class LiftingLine:
                         width += shift_out
                     out["ez"].append(ez)
                     out["Pm"].append(node(sm, a))
+                    out["Pc"].append(let(out["Pm"][-1] + c / 2 * ex))
                     out["vx"].append(let((V.T * ex)[0]))
                     out["vz"].append(let((V.T * ez)[0]))
                     out["V2"].append(let((V.T * V)[0]))
@@ -184,6 +189,12 @@ class LiftingLine:
         self.outputs = dict(QF=cols(out["QF"]), QM=cols(out["QM"]), ez=cols(out["ez"]), Pm=cols(out["Pm"]), Pn=cols(out["Pn"]),
                             **{k: col(out[k]) for k in ("vx", "vz", "V2", "rate", "c", "xle", "ds", "cn")},
                             u=u, rho=sp.Matrix([self.rho]), a=sp.Matrix([self.a]))
+        # strip j lies between the filament origins ends[0][j] and ends[1][j], ordered towards +y
+        first = np.concatenate([np.arange(sum(len(g.nodes) - 1 for g in seg)) + sum(sum(len(g.nodes) - 1 for g in s2) + 1 for _, s2 in surfaces[:i]) for i, (_, seg) in enumerate(surfaces)])
+        side = np.concatenate([np.full(sum(len(g.nodes) - 1 for g in seg), s) for s, seg in surfaces])
+        self.ends = np.where(side > 0, first, first + 1), np.where(side > 0, first + 1, first)
+        if self.bound:
+            self.outputs["Pc"] = cols(out["Pc"])
         self.mesh = {k: cols(v) for k, v in mesh.items()}
         self.halves = [sum(len(g.nodes) - 1 for g in seg) + 1 for _, seg in surfaces]  # strip boundaries of every half wing
         self.hinges = []  # those on hinge lines
@@ -213,6 +224,24 @@ def influence_matrix(ez, Pm, Pn, u, image=True):
     return A
 
 
+def bound_matrix(ez, Pc, Pn, ends, c, image=True):
+    """Normal velocity at the 3/4-chord points ``Pc`` per unit circulation of the bound vortices between the origins ``ends`` of the filaments, less the velocity
+    ``-1/(pi c)`` of the strip's own section in two-dimensional flow.  Shapes as in :func:`influence_matrix`; result ``(K, N, N)``."""
+
+    def segment(a, b):
+        r1, r2 = Pc[:, :, :, None] - a[:, :, None, :], Pc[:, :, :, None] - b[:, :, None, :]
+        d1, d2 = np.sqrt((r1**2).sum(1)), np.sqrt((r2**2).sum(1))
+        n = (ez[:, :, :, None] * np.cross(r1, r2, axis=1)).sum(1)
+        return n * (d1 + d2) / (4 * np.pi * d1 * d2 * (d1 * d2 + (r1 * r2).sum(1)))
+
+    a, b = Pn[:, :, ends[0]], Pn[:, :, ends[1]]
+    B = segment(a, b)
+    if image:
+        flip = np.array([1.0, -1.0, 1.0])[None, :, None]
+        B = B + segment(b * flip, a * flip)
+    return B + np.eye(c.shape[1]) / (np.pi * c[:, :, None])
+
+
 def flap_coefficients(E):
     """Trailing-edge flap with the chord fraction ``E``, thin airfoil in steady flow: incidence per flap angle and moment coefficient about the quarter chord per flap angle
     (flap down positive: more lift, nose-down moment).  ``T_10/pi`` and ``-(T_4 + T_10)/2`` of Theodorsen."""
@@ -220,11 +249,13 @@ def flap_coefficients(E):
     return (h + np.sin(h)) / np.pi, -0.5 * np.sin(h) * (1.0 + np.cos(h))
 
 
-def lifting_line(k, xa, D, image=True, induced=True, flap=None):
+def lifting_line(k, xa, D, image=True, induced=True, flap=None, ends=None):
     """Strip loads and state derivatives.  ``k``: dict of the kinematic arrays (leading axis ``K``), ``xa``: ``(K, 3 N)``.
 
     flap : ``(incidence, moment coefficient about the quarter chord)`` of a deflected flap on every strip, ``(N,)`` or ``(K, N)``.  The lift takes part in the
     induced flow and in the lag of the wing; the loads from the flap rate and acceleration are left out.
+
+    ends : filament origins of the bound vortices, see :func:`bound_matrix`; ``None``: trailing filaments only.
 
     Returns ``(F, M, xa_dot, extra)``: normal force and moment about the beam axis of every strip, ``(K, N)``.
     """
@@ -234,8 +265,10 @@ def lifting_line(k, xa, D, image=True, induced=True, flap=None):
     b = c / 2
     w = np.zeros_like(c)
     if induced:
-        A = influence_matrix(k["ez"], k["Pm"], k["Pn"], k["u"], image)
+        A = influence_matrix(k["ez"], k["Pm"] if ends is None else k["Pc"], k["Pn"], k["u"], image)
         w = np.einsum("kjn,nm,km->kj", A, D, G) * k["u"][:, :1]
+        if ends is not None:
+            w = w + np.einsum("kjn,kn->kj", bound_matrix(k["ez"], k["Pc"], k["Pn"], ends, c, image), G)
     alpha = np.arctan(k["vz"] / vx) + w / vx  # vx > 0
     if flap is not None:
         alpha = alpha + flap[0]
@@ -281,6 +314,7 @@ class AeroelasticSystem:
         self._structure = dict(M=system.M, f=system.f, Q=system.Q, A=system.A, b=system.b, S=system.S, s0=system.s0)
         self._names = list(self._structure) + list(aero.outputs)
         self._fun, self._mesh, self._energy, self._velocity = {}, None, None, {}
+        self._ends = aero.ends if aero.bound else None
 
     def set_values(self, **values):
         self.system.set_values(**values)
@@ -293,6 +327,8 @@ class AeroelasticSystem:
             index = {getattr(s, "name", None): i for i, (s, _) in enumerate(self.system._parameters())}
             for name, val in over.items():
                 P[index[name]] = val
+            if self.system.links:
+                P = self.system.apply_links(P, np)
         return P
 
     def terms(self, X, **over):
@@ -304,7 +340,7 @@ class AeroelasticSystem:
             k = {n: v[None] for n, v in zip(self._names, self._fun[True](X[: 2 * self.nz, 0], [float(v) for v in P]))}
         else:
             k = dict(zip(self._names, self._fun[False](X[: 2 * self.nz], P)))
-        return {n: (v[:, :, 0] if n not in ("M", "A", "S", "QF", "QM", "ez", "Pm", "Pn") else v) for n, v in k.items()}
+        return {n: (v[:, :, 0] if n not in ("M", "A", "S", "QF", "QM", "ez", "Pm", "Pn", "Pc") else v) for n, v in k.items()}
 
     def rhs(self, X, work=False, flap=None, **over):
         """``F(X)`` for one state or for ``K`` states in columns; ``over``: parameter values, scalars or one per column.
@@ -314,7 +350,7 @@ class AeroelasticSystem:
         single = X.ndim == 1
         X = X[:, None] if single else X
         k = self.terms(X, **over)
-        F, Mo, xa_dot, _ = lifting_line(k, X[2 * self.nz :].T, self.aero.D, self.aero.image, self.aero.induced, flap)
+        F, Mo, xa_dot, _ = lifting_line(k, X[2 * self.nz :].T, self.aero.D, self.aero.image, self.aero.induced, flap, self._ends)
         zd = X[self.nz : 2 * self.nz].T
         Q = k["Q"] - k["f"] + np.einsum("kij,kj->ki", k["QF"], F) + np.einsum("kij,kj->ki", k["QM"], Mo)
         Q[:, self.iv] -= zd[:, self.iz] @ self.C_s.T
@@ -329,7 +365,7 @@ class AeroelasticSystem:
         """Strip loads ``F, M`` and angles of attack at one state."""
         X = np.asarray(X, dtype=float)[:, None]
         k = self.terms(X, **over)
-        F, Mo, _, extra = lifting_line(k, X[2 * self.nz :].T, self.aero.D, self.aero.image, self.aero.induced)
+        F, Mo, _, extra = lifting_line(k, X[2 * self.nz :].T, self.aero.D, self.aero.image, self.aero.induced, ends=self._ends)
         return dict(F=F[0], M=Mo[0], y=k["Pm"][0, 1], c=k["c"][0], ds=k["ds"][0], **{n: v[0] for n, v in extra.items()})
 
     def energy(self, X, **over):
@@ -348,7 +384,7 @@ class AeroelasticSystem:
         X = np.asarray(X)
         Y = X.reshape(self.nX, -1)
         k = self.terms(Y, **over)
-        F, Mo, _, _ = lifting_line(k, Y[2 * self.nz :].T, self.aero.D, self.aero.image, self.aero.induced)
+        F, Mo, _, _ = lifting_line(k, Y[2 * self.nz :].T, self.aero.D, self.aero.image, self.aero.induced, ends=self._ends)
         air, damping = self._power(Y, k, F, Mo, over)
         return (air[:, 0], damping[0]) if X.ndim == 1 else (air, damping)
 
@@ -587,7 +623,7 @@ class AeroelasticSystem:
         outs = {**self._structure, **self.aero.outputs}
         idx = lambda a: "[" + " ".join(str(i + 1) for i in a) + "]"
         rep = dict(N=self.aero.N, NZ=self.nz, NX=self.nX, IZ=idx(self.iz), IV=idx(self.iv), IMAGE=int(self.aero.image),
-                   INDUCED=int(self.aero.induced), OUT=",".join(outs))
+                   INDUCED=int(self.aero.induced), OUT=",".join(outs), EXTRA=",Pc,c" if self.aero.bound else "", END1=idx(self.aero.ends[0]), END2=idx(self.aero.ends[1]))
         nodes = np.split(np.arange(sum(self.aero.halves)), np.cumsum(self.aero.halves)[:-1])
         rep.update(HALVES="{" + ",".join(idx(h) for h in nodes) + "}", HINGES=idx(self.aero.hinges))
         files = {"get_aeroelastic_terms": s._octave("get_aeroelastic_terms", list(outs.items()), f"[{','.join(outs)}] = get_aeroelastic_terms(p,U)",
@@ -626,9 +662,11 @@ MATLAB_LL = """function [F,Mo,xadot,alpha,aeff,w] = lifting_line(W,xa,vx,vz,V2,r
 end
 """
 
-MATLAB_W = """function W = downwash_matrix(p,ez,Pm,Pn,u)
+MATLAB_W = """function W = downwash_matrix(p,ez,Pm,Pn,u,Pc,c)
 \t%DOWNWASH_MATRIX Normal velocity at the 1/4-chord midpoints per unit bound circulation, <N> x <N> x K
+\t%  With Pc, c: at the 3/4-chord points Pc, including the bound vortices, without the part -1/(pi c) of the strip's own section
 \tN = <N>;  K = size(ez,3);
+\tif nargin > 5, Pm = Pc; end
 \tif ~<INDUCED>
 \t\tW = zeros(N,N,K);
 \t\treturn
@@ -642,6 +680,21 @@ MATLAB_W = """function W = downwash_matrix(p,ez,Pm,Pn,u)
 \t\tW = W - influence(Pn.*[1;-1;1]);                      % mirror image at y = 0
 \tend
 \tW = pagemtimes(W,p.D_a).*ux;
+\tif nargin > 5
+\t\ta = Pn(:,<END1>,:);  b = Pn(:,<END2>,:);
+\t\tW = W + bound(a,b) + eye(N)./(pi*reshape(c,N,1,K));
+\t\tif <IMAGE>
+\t\t\tW = W + bound(b.*[1;-1;1],a.*[1;-1;1]);
+\t\tend
+\tend
+
+\tfunction B = bound(a,b)
+\t\tr1 = reshape(Pm,3,N,1,K) - reshape(a,3,1,N,K);  r2 = reshape(Pm,3,N,1,K) - reshape(b,3,1,N,K);
+\t\td1 = sqrt(sum(r1.^2,1));  d2 = sqrt(sum(r2.^2,1));
+\t\tn = [r1(2,:,:,:).*r2(3,:,:,:)-r1(3,:,:,:).*r2(2,:,:,:); r1(3,:,:,:).*r2(1,:,:,:)-r1(1,:,:,:).*r2(3,:,:,:); r1(1,:,:,:).*r2(2,:,:,:)-r1(2,:,:,:).*r2(1,:,:,:)];
+\t\tB = sum(reshape(ez,3,N,1,K).*n,1).*(d1+d2)./(4*pi*d1.*d2.*(d1.*d2 + sum(r1.*r2,1)));
+\t\tB = reshape(B,N,N,K);
+\tend
 
 \tfunction A = influence(P)
 \t\tM = size(P,2);
@@ -668,7 +721,7 @@ end
 MATLAB_STATE = """function dX = state_derivative(p,X,<OUT>)
 \t%STATE_DERIVATIVE Air loads, structural damping and constrained accelerations from the generated terms
 \tnz = <NZ>;  iz = <IZ>;  iv = <IV>;                       % beam coordinates in z and in the body velocities
-\tW = downwash_matrix(p,ez,Pm,Pn,u);
+\tW = downwash_matrix(p,ez,Pm,Pn,u<EXTRA>);
 \t[F,Mo,xadot] = lifting_line(W,X(2*nz+1:end,:),vx,vz,V2,rate,c,xle,ds,cn,rho,a);
 \tK = size(X,2);  nv = size(M,1);  N = <N>;
 \trhs = Q - f + reshape(pagemtimes(QF,reshape(F,N,1,K)) + pagemtimes(QM,reshape(Mo,N,1,K)),nv,K);
@@ -723,7 +776,7 @@ MATLAB_DFDX = """function J = get_dFdX(p,X,names,values)
 \tm = [0.165 0.335];  n = [0.0455 0.3];
 \tI = repmat(eye(N),1,1,K);  O = zeros(N,N,K);
 \tlag = (1 - col(V2)./reshape(a,1,1,K).^2).*vxp./b2;
-\tda = [O O downwash_matrix(q,ez,Pm,Pn,u)./vxp];           % d alpha / d(x1,x2,Gamma)
+\tda = [O O downwash_matrix(q,ez,Pm,Pn,u<EXTRA>)./vxp];           % d alpha / d(x1,x2,Gamma)
 \tde = (1-sum(m))*da + [m(1)*n(1)*lag.*I m(2)*n(2)*lag.*I O];
 \tdF = 0.5*reshape(rho,1,1,K).*col(V2).*cv.*col(ds).*col(cn).*de;
 \tdM = (col(xle) - 0.25*cv).*dF;
@@ -748,7 +801,7 @@ end
 MATLAB_LOADS = """function s = get_strip_loads(p,X)
 \t%GET_STRIP_LOADS Normal force, moment about the beam axis and angles of attack of the strips (one column per state)
 \t[<OUT>] = get_aeroelastic_terms(p,X(1:2*<NZ>,:)); %#ok<ASGLU>
-\tW = downwash_matrix(p,ez,Pm,Pn,u);
+\tW = downwash_matrix(p,ez,Pm,Pn,u<EXTRA>);
 \t[F,Mo,~,alpha,aeff,w] = lifting_line(W,X(2*<NZ>+1:end,:),vx,vz,V2,rate,c,xle,ds,cn,rho,a);
 \ts = struct('F',F,'M',Mo,'alpha',alpha,'alpha_eff',aeff,'w',w,'c',c,'ds',ds,'P',Pm);
 end
@@ -826,13 +879,14 @@ def graded_strips(n_wing, n_tip, ratio, taper=0.5):
     return tuple(np.concatenate([[0.0], np.cumsum(w) / w.sum()]) for w in (wing, tip))
 
 
-def ffwt_aeroelastic(n_wing=8, n_tip=4, induced=True, sides=("R",), **kw):
+def ffwt_aeroelastic(n_wing=8, n_tip=4, induced=True, sides=("R",), bound=False, n_connector=1, **kw):
     """:func:`ffwt_system` with minimal states and the lifting line; keyword arguments as there.
 
     Additional parameters: chords ``c_root, c_hinge, c_tip`` (streamwise, linear in between), span ``L_f`` of the wingtip along its axis and
     those of :class:`LiftingLine`.  One side: the wall/symmetry plane ``y = 0`` is modelled by images; two sides: both half wings
     interact and may move independently.  ``n_wing, n_tip``: number of equal strips, or the span fractions ``0 ... 1`` of the strip
-    boundaries.  Jumps of the strip width across the hinge cost accuracy: use :func:`graded_strips`.
+    boundaries.  Jumps of the strip width across the hinge cost accuracy: use :func:`graded_strips`.  ``bound``: see :class:`LiftingLine`; advisable for swept or raked wings.
+    A ``connector`` carries ``n_connector`` strips with the root chord, as wide as the first ones of the wing if possible.
     """
     s = ffwt_system(sides=sides, minimal=True, **kw)
     p = s.p
@@ -842,11 +896,12 @@ def ffwt_aeroelastic(n_wing=8, n_tip=4, induced=True, sides=("R",), **kw):
     joint = {j.name: j for j in s.joints}
     boundaries = lambda n: np.linspace(0, 1, n + 1) if np.ndim(n) == 0 else np.asarray(n, dtype=float)
     surfaces = []
+    center = [Segment(body["fuselage"], sp.eye(3), np.linspace(0, 1, n_connector + 1), p.L_c, cr, cr, start=-p.L_c / 2)] if kw.get("connector") else []
     for side in sides:
         sgn = 1 if side == "R" else -1
         flip = sp.eye(3) if sgn == 1 else sp.diag(-1, -1, 1)
         hinge = joint[side] if joint[side].kind == "revolute" else None
-        surfaces.append((sgn, [
+        surfaces.append((sgn, center + [
             Segment(body[f"wing_{side}"], _Rz(sgn * p.Sweep_w) * flip, boundaries(n_wing), p.L_w, cr, ch, hinge),
             Segment(body[f"fwt_{side}"], _Rz(sgn * p.Sweep_f) * flip, boundaries(n_tip), Lf, ch, ct)]))
-    return AeroelasticSystem(s, LiftingLine(s, surfaces, image=len(sides) == 1, induced=induced))
+    return AeroelasticSystem(s, LiftingLine(s, surfaces, image=len(sides) == 1, induced=induced, bound=bound))

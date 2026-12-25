@@ -677,6 +677,7 @@ class SymbolicMultibodySystem:
 
     def __init__(self, bodies, joints=(), verbose=False, minimal=False):
         self.bodies, self.joints, self.minimal = list(bodies), list(joints), minimal
+        self.links = {}  # see link
         if len({b.name for b in self.bodies}) < len(self.bodies) or len({j.name for j in self.joints}) < len(self.joints):
             raise ValueError("bodies and joints need distinct names")
         self.offsets = np.concatenate([[0], np.cumsum([b.n for b in self.bodies])]).astype(int)
@@ -839,6 +840,37 @@ class SymbolicMultibodySystem:
         for k, val in values.items():
             obj = getattr(self.p, k)
             obj.value = [float(a) for a in np.ravel(val)] if isinstance(obj, ma.ModelVector) else float(val)
+        if self.links:
+            values = iter(self.apply_links([v for _, v in self._parameters()], np))
+            for obj in vars(self.p).values():
+                if isinstance(obj, ma.ModelVector):
+                    obj.value = [float(next(values)) for _ in obj]
+                elif isinstance(obj, ma.ModelSymbol):
+                    obj.value = float(next(values))
+
+    def link(self, name, value, fun, uses=(), comment=None):
+        """Add the scalar parameter ``name`` that determines other parameters, e.g. an angle that changes length, centre of mass and inertia of a body together.
+
+        ``fun(xp, v, ...)`` returns ``{parameter: value}``, vectors as lists of scalars; ``v`` is the value of ``name``, followed by those of the scalar parameters ``uses``.  It has
+        to be written with the functions of ``xp`` (``numpy`` or ``jax.numpy``) and without branches, because it is also evaluated with arrays, complex steps and in the compiled
+        model, whose derivative with respect to ``name`` is exact.  The determined parameters cannot be set on their own any more.  The MATLAB functions that are not compiled (:meth:`export_matlab`) do not know the link: they use the stored values."""
+        if hasattr(self.p, name):
+            raise ValueError(f"the parameter {name} exists already")
+        _symbol(self.p, name, value, comment)
+        self.links[name] = fun, tuple(uses)
+        self.set_values()
+
+    def apply_links(self, P, xp):
+        """Parameter list ``P`` (order of :meth:`parameter_vector`) with the parameters determined by :meth:`link` replaced."""
+        at = {s.name: i for i, (s, _) in enumerate(self._parameters())}
+        for name, (fun, uses) in self.links.items():
+            for key, val in fun(xp, *[P[at[k]] for k in (name, *uses)]).items():
+                if isinstance(val, (list, tuple)):
+                    for i, v in enumerate(val):
+                        P[at[f"{key}_{i}"]] = v
+                else:
+                    P[at[key]] = val
+        return P
 
     def index(self, name):
         """Position of a coordinate among the minimal states: name of a hinge, or a free direction of the support (``"plunge"``, ``"pitch"``, ...)."""
@@ -1203,8 +1235,8 @@ def _Rz(angle):
 
 
 def ffwt_system(n_theta=4, n_psi=2, n_phi=2, n_s=12, sides=("R",), clamped=True, spring=True, offset=False, verbose=False,
-                minimal=False, locked=False, distributed=False, cg=False, masses=None, support=None, support_spring=False):
-    """Flexible wing(s) with a rigid folding wingtip on a flared hinge, with adjustable wing and wingtip sweep.
+                minimal=False, locked=False, distributed=False, cg=False, masses=None, support=None, support_spring=False, tip=None, tip_n_s=8, connector=False):
+    """Flexible wing(s) with a rigid or flexible folding wingtip on a flared hinge, with adjustable wing and wingtip sweep.
 
     World axes: ``x`` along the freestream direction, ``y`` towards the right wing tip, ``z`` normal to the wing.  The left wing
     is the mirror image of the right one, with the same parameters.
@@ -1230,6 +1262,13 @@ def ffwt_system(n_theta=4, n_psi=2, n_phi=2, n_s=12, sides=("R",), clamped=True,
     directions, e.g. ``("plunge", "pitch")`` or additionally ``"roll", "yaw"``; ``()`` holds it.  ``Aoa`` is then the setting angle of the wing on the fuselage.
     ``support_spring``: springs and dampers along the free directions, see :class:`SymbolicJoint`.  ``None``: no fuselage, wings fixed to the ground.
 
+    ``connector``: the wing root sits at the end of an unswept beam of length ``L_c`` that sticks out of the plane of symmetry (centre wing box inside the fuselage).  It is a
+    rigid link (``m_b, X_b, I_b`` about its middle) with springs in the middle, ``k_roll = EI/L_c`` for bending and ``k_pitch = GJ/L_c`` for torsion: exact for moments at its end, and
+    for the slope due to a force.  One wing only.
+
+    ``tip``: numbers of shape functions ``(n_theta, n_psi, n_phi)`` of a flexible wingtip with ``tip_n_s`` Gauss points: a second beam with the parameters
+    ``L_f, rho_f, EIx_f, GJ_f, ...`` and spanwise distributions, in place of ``m_f, X_f, I_f``.
+
     ``locked``: hinge locked at zero fold, ``True`` or the locked sides, e.g. ``("L",)``.  ``distributed, cg, masses``: see :class:`SymbolicBeam`; chordwise offsets are positive along
     ``+x`` for the right wing.
     """
@@ -1241,7 +1280,16 @@ def ffwt_system(n_theta=4, n_psi=2, n_phi=2, n_s=12, sides=("R",), clamped=True,
     ca, sa = sp.cos(aoa), sp.sin(aoa)
     pitch = sp.Matrix([[ca, 0, sa], [0, 1, 0], [-sa, 0, ca]])
     Xh = ma.ModelVector(value=[0, 0, 0], length=3, string="X_h", comment="hinge point relative to the wing tip section")
-    if support is not None:
+    middle = (0, 0, 0)
+    if connector:
+        if support is not None or len(sides) > 1:
+            raise ValueError("connector: one wing, fixed to the plane of symmetry")
+        middle = (0, ma.ModelSymbol(value=1.0, string="L_c", comment="length of the connector from the plane of symmetry to the wing root") / 2, 0)
+        fuselage = SymbolicRigidBody("fuselage", params="b")
+        bodies.append(fuselage)
+        joints.append(SymbolicJoint("support", "support", None, fuselage, offsetA=middle, R_rest=pitch, free=("pitch", "roll"), spring=True))
+        support = ("pitch", "roll")
+    elif support is not None:
         if len(sides) == 1 and {"roll", "yaw"} & set(support):
             raise ValueError("a single half wing stands for symmetric motion: roll and yaw need sides=('R', 'L')")
         fuselage = SymbolicRigidBody("fuselage", params="b")
@@ -1255,17 +1303,22 @@ def ffwt_system(n_theta=4, n_psi=2, n_phi=2, n_s=12, sides=("R",), clamped=True,
         mirror = (sgn, 1, 1)
         wing = SymbolicBeam(f"wing_{s}", n_theta, n_psi, n_phi, n_s=n_s, clamped=clamped and support is None, R0=R0, mirror=not right,
                             distributed=distributed, cg=cg, masses=masses)
-        tip = SymbolicRigidBody(f"fwt_{s}", mirror=mirror)
-        bodies += [wing, tip]
+        if tip is None:
+            outer = SymbolicRigidBody(f"fwt_{s}", mirror=mirror)
+        else:
+            outer = SymbolicBeam(f"fwt_{s}", *tip, n_s=tip_n_s, params="f", clamped=False, mirror=not right, distributed=True)
+        bodies += [wing, outer]
         if support is not None:
-            joints.append(SymbolicJoint(f"root_{s}", "clamp", fuselage, wing, atB="root", R_rest=R0))
+            joints.append(SymbolicJoint(f"root_{s}", "clamp", fuselage, wing, atB="root", offsetA=middle, R_rest=pitch.T * R0 if connector else R0))
         elif not clamped:
             joints.append(SymbolicJoint(f"root_{s}", "clamp", None, wing, atB="root", R_rest=R0))
         off = tuple(mirror[i] * Xh[i] for i in range(3)) if offset else (0, 0, 0)
         # relative to the wing the tip is turned by Sweep_f - Sweep_w, relative to the tip the hinge line by Lambda - Sweep_f
-        joints.append(SymbolicJoint(s, "clamp" if is_locked(s) else "revolute", wing, tip, offsetA=off, R_rest=_Rz(sgn * (Sf - Sw)), flare=sgn * (lam - Sf), spring=spring))
+        joints.append(SymbolicJoint(s, "clamp" if is_locked(s) else "revolute", wing, outer, offsetA=off, R_rest=_Rz(sgn * (Sf - Sw)), flare=sgn * (lam - Sf), spring=spring))
     system = SymbolicMultibodySystem(bodies, joints, verbose=verbose, minimal=minimal)
     system.p.Lambda, system.p.Sweep_w, system.p.Sweep_f, system.p.Aoa = lam, Sw, Sf, aoa
     if offset:
         system.p.X_h = Xh
+    if connector:
+        system.p.L_c = 2 * middle[1]
     return system

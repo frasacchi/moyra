@@ -42,28 +42,46 @@ class CompiledWing:
     # ------------------------------------------------------------------ parts
     def terms(self, zz, P):
         k = {}
-        for (name, shape), v in zip(self._names, self._fun([zz[i] for i in range(2 * self.nz)], [P[i] for i in range(self.n_scalar)])):
+        P = self.ae.system.apply_links([P[i] for i in range(self.n_scalar)], jnp)
+        for (name, shape), v in zip(self._names, self._fun([zz[i] for i in range(2 * self.nz)], P)):
             a = jnp.stack([jnp.asarray(e, dtype=float) for e in v]).reshape(shape) if v else jnp.zeros(shape)
-            k[name] = a if name in ("M", "A", "S", "QF", "QM", "ez", "Pm", "Pn") else a[:, 0]
+            k[name] = a if name in ("M", "A", "S", "QF", "QM", "ez", "Pm", "Pn", "Pc") else a[:, 0]
         return k
 
     def downwash(self, k):
-        """Normal velocity at the quarter-chord points per unit bound circulation, ``(N, N)``."""
+        """Normal velocity at the quarter-chord points per unit bound circulation, ``(N, N)``; with bound vortices see :func:`~moyra.multibody.aero.bound_matrix`."""
         aero = self.ae.aero
         if not aero.induced:
             return jnp.zeros((self.N, self.N))
         e, u = k["ez"], k["u"]
         exu = jnp.stack([e[1] * u[2] - e[2] * u[1], e[2] * u[0] - e[0] * u[2], e[0] * u[1] - e[1] * u[0]])
 
+        at = k["Pc"] if aero.bound else k["Pm"]
+
         def influence(P):
-            r = [k["Pm"][a][:, None] - P[a][None, :] for a in range(3)]
+            r = [at[a][:, None] - P[a][None, :] for a in range(3)]
             d = jnp.sqrt(r[0] ** 2 + r[1] ** 2 + r[2] ** 2)
             return sum(exu[a][:, None] * r[a] for a in range(3)) / (4 * np.pi * d * (d - sum(u[a] * r[a] for a in range(3))))
 
         A = influence(k["Pn"])
         if aero.image:
             A = A - influence([k["Pn"][0], -k["Pn"][1], k["Pn"][2]])
-        return u[0] * (A @ aero.D)
+        W = u[0] * (A @ aero.D)
+        if not aero.bound:
+            return W
+
+        def segment(a, b):
+            r1, r2 = ([at[i][:, None] - q[i][None, :] for i in range(3)] for q in (a, b))
+            d1, d2 = (jnp.sqrt(r[0] ** 2 + r[1] ** 2 + r[2] ** 2) for r in (r1, r2))
+            n = [r1[1] * r2[2] - r1[2] * r2[1], r1[2] * r2[0] - r1[0] * r2[2], r1[0] * r2[1] - r1[1] * r2[0]]
+            return sum(e[i][:, None] * n[i] for i in range(3)) * (d1 + d2) / (4 * np.pi * d1 * d2 * (d1 * d2 + sum(r1[i] * r2[i] for i in range(3))))
+
+        pick = [np.eye(k["Pn"].shape[1])[j] for j in aero.ends]
+        a, b = ([S @ k["Pn"][i] for i in range(3)] for S in pick)
+        W = W + segment(a, b) + np.eye(self.N) * (1 / (np.pi * k["c"]))[:, None]
+        if aero.image:
+            W = W + segment([b[0], -b[1], b[2]], [a[0], -a[1], a[2]])
+        return W
 
     def strips(self, k, W, xa):
         """Forces and moments of the strips and the rates of the aerodynamic states."""

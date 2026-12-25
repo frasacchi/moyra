@@ -1,0 +1,138 @@
+\clearpage
+\subsection{A320neo-class wing scaled to the tunnel: continuation in the rake of the wingtip}
+\label{sec:a320}
+\begin{incode}
+\code{Examples/a320\_scaled/}: \code{a320\_data.m} (reads the aircraft of \code{parfor\_paramStudy\_a320neo.m}), \code{a320.py} (model, scaling, export), \code{coco\_a320.m} (continuation), \code{nastran\_a320.m} (reference), \code{plots.py}; tests
+\code{test\_a320\_scaled.py}, \code{test\_wing\_options.py}.  The aircraft data are not in the repository.
+\end{incode}
+
+\paragraph{Aircraft.}  IFASD-2026-0160, Section 3.2: 45\,m span, wing swept $25^\circ$ forward, folding wingtips from 80\,\% of the span with $10^\circ$ flare, 20\,\% fuel.  Rake $\chi$: the stick of the wingtip keeps its length (4.97\,m) and the wingtip its mass (229\,kg);
+span, sweep of its axis, area, stiffness and mass distribution depend on $\chi$.  In moyra $\chi$ is one parameter that determines all of them (\code{system.link}); its derivative is exact, so COCO can continue in it.
+
+\paragraph{Scaling} after Gu et al., AIAA 2024-0618, Fig.~3, to a semi-span of 1.2\,m at $\chi=-25^\circ$ and sea-level density: $k=1.2/22.5$, $r=1.225/0.4417$.
+\begin{center}\small
+\begin{tabular}{@{}lcc@{}}
+\toprule
+ & iso-Froude & iso-frequency\\
+\midrule
+length & \multicolumn{2}{c}{$k=0.0533$}\\
+mass & \multicolumn{2}{c}{$rk^3=4.21\cdot10^{-4}$}\\
+speed & $\sqrt k=0.231$ & $k=0.0533$\\
+frequency & $1/\sqrt k=4.33$ & 1\\
+$EI$, $GJ$ & $rk^5=1.20\cdot10^{-6}$ & $rk^6=6.38\cdot10^{-8}$\\
+gravity that is needed & 9.81\,m/s$^2$ & \textbf{0.52\,m/s$^2$}\\
+$EI$ at root and hinge [N\,m$^2$] & 395 and 8.0 & 21.1 and 0.43\\
+$GJ$ at root and hinge [N\,m$^2$] & 146 and 2.2 & 7.8 and 0.12\\
+\bottomrule
+\end{tabular}
+\end{center}
+Both models have a mass of 5.46\,kg (engine 1.98\,kg, landing gear 0.58\,kg, wingtip 96\,g).  Flutter and divergence of both correspond to the same speeds of the aircraft; the exact nonlinear model with load repeats folding angle and eigenvalues of the aircraft to
+$10^{-8}$ and $10^{-6}$ (test).
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{a320_model.png}
+\caption{Tunnel model with five rake angles, and the stiffness both scalings demand.}
+\label{fig:a320model}
+\end{figure}
+
+\paragraph{Rake and airspeed without weight and lift,} the linear flutter analysis of the paper (Figure~\ref{fig:a320map}).  Tunnel speeds:
+\begin{center}\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & iso-Froude & iso-frequency & aircraft\\
+\midrule
+flutter with free wingtip at $\chi=-25^\circ$ & 30.7--45.2\,m/s, 4.8\,Hz & 7.10--10.4\,m/s, 1.11\,Hz & 133--196\,m/s\\
+no such flutter for & \multicolumn{3}{c}{$-8.6^\circ<\chi<29.8^\circ$}\\
+divergence with free wingtip, all $\chi$ & 81.1--82.2\,m/s & 18.7--19.0\,m/s & 351--356\,m/s\\
+divergence with locked wingtip at $\chi=-25^\circ$ & 52.9\,m/s & 12.2\,m/s & 229\,m/s\\
+\quad lowest, at $\chi=-33^\circ$ & 52.2\,m/s & 12.0\,m/s & 226\,m/s\\
+\quad at $\chi=15^\circ$, $60^\circ$ & 74.8, 84.5\,m/s & 17.3, 19.5\,m/s & 324, 366\,m/s\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[ht]
+\centering\includegraphics[width=0.97\linewidth]{a320_map.png}
+\caption{Both tunnel models, continuation with COCO in rake and airspeed: curves of Hopf points (orange) and of a zero root (violet).}
+\label{fig:a320map}
+\end{figure}
+
+\paragraph{With weight and lift.}  Root incidence $4^\circ$, with which the aircraft with free wingtips carries its weight at cruise (no jig twist).  The folded wingtip flutters over a wider range of rake: the forward region now ends at $\chi=3.6^\circ$ instead of $-8.6^\circ$, the aft one begins at
+$20.3^\circ$ instead of $29.8^\circ$.  The band without flutter shrinks from $38^\circ$ to $17^\circ$.  The second flutter region (2.4\,Hz of the aircraft) begins at 253 instead of 297\,m/s.
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{a320_tunnel.png}
+\caption{Free wingtip with load, $4^\circ$ root incidence.  Left: both models with the gravity their scaling demands; the curves coincide.  Middle and right: wing hanging vertically with the real gravity.}
+\label{fig:a320tunnel}
+\end{figure}
+
+\paragraph{Which model works in a real tunnel} (Figure~\ref{fig:a320tunnel}).
+\begin{itemize}
+\item \emph{Iso-Froude, mounted horizontally}: exactly the aircraft, because gravity is scaled by one.
+\item \emph{Iso-frequency}: the weight is 19 times too large.  Mounted horizontally the end of the inner wing sags by 24\,\% of the semi-span and the wingtip hangs at $-70^\circ$.
+\item \emph{Hanging vertically} the weight holds the wingtip like a pendulum.  In the iso-frequency model this stiffness removes the folding flutter altogether: nothing below 13.7\,m/s (257\,m/s of the aircraft) at any rake.  In the iso-Froude model the flutter remains (125\,m/s instead of 124), but its
+regions move to $\chi<-19^\circ$ and $\chi>39^\circ$: such a test would promise more than three times the usable band of rake.
+\end{itemize}
+The iso-frequency model is therefore only useful with a device that carries 95\,\% of its weight.
+
+\paragraph{Continuation in the rake at fixed airspeed} (Figure~\ref{fig:a320rake}).  Iso-Froude model at 32.3, 37.0 and 50.8\,m/s, iso-frequency model at 7.47, 8.53 and 11.7\,m/s: 140, 160 and 220\,m/s of the aircraft.  Rake hardly changes the steady state
+(fold angle $21$ to $24^\circ$ at 160\,m/s for $\chi\ge-25^\circ$); it changes its stability.
+\begin{itemize}
+\item \emph{140 m/s}: flutter for $\chi<-2.5^\circ$.  \emph{160 m/s}: flutter for $\chi<0.3^\circ$ and for $20.6^\circ<\chi<46.2^\circ$, stable in between.  \emph{220 m/s}: only for $\chi<-48^\circ$ and $\chi>52.5^\circ$.
+\item At every one of these points the cycles start with zero amplitude on the unstable side (supercritical): there is no jump when the rake crosses them.  But they grow quickly with the rake: at 160\,m/s the wingtip swings between $-2^\circ$ and $47^\circ$ at $\chi=-12^\circ$,
+between $-18^\circ$ and $62^\circ$ at $-25^\circ$ and between $-42^\circ$ and $82^\circ$ at $-50^\circ$.
+Steepest is the start at 220\,m/s and $\chi=52.5^\circ$: one degree more and the wingtip swings between $5^\circ$ and $68^\circ$; beyond $53.7^\circ$ the continuation did not converge.
+\item The cycles between $\chi=20.6^\circ$ and $46.2^\circ$ form a closed branch from one Hopf point to the other.
+\item Both models give the same cycles, with frequencies in the ratio 4.33.  Time integration of the iso-Froude model from a disturbance of $20^\circ$ reproduces them at four points within $0.8^\circ$ of fold angle and 0.3\,\% of the frequency.
+\end{itemize}
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{a320_rake.png}
+\caption{Continuation in the rake at fixed airspeeds with load.  Thick: stable steady states, dotted: unstable, circles: Hopf points, thin: largest and smallest value over the limit cycle.}
+\label{fig:a320rake}
+\end{figure}
+
+\paragraph{Check with MSC Nastran, and a finding on the spline} (Figure~\ref{fig:a320check}).  Aircraft at Mach 0, first instability in m/s:
+\begin{center}\small
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+$\chi$ & $-60^\circ$ & $-25^\circ$ & $-5^\circ$ & $5^\circ$ & $15^\circ$ & $30^\circ$ & $60^\circ$\\
+\midrule
+locked, divergence: moyra & 268 & 229 & 266 & 296 & 324 & 350 & 366\\
+\quad Nastran, plate spline (\code{SPLINE4}, IPS) & 271 & 229 & 264 & 290 & 315 & 340 & 358\\
+\quad Nastran, \code{SPLINE6} as in the paper & 290 & 249 & -- & -- & \textbf{447} & \textbf{464} & \textbf{444}\\
+\midrule
+free, flutter: moyra & 144 & 133 & none & none & none & 167 & 188\\
+\quad Nastran, plate spline & 143 & 132 & 153 & none & none & 160 & 186\\
+\quad Nastran, \code{SPLINE6} & 147 & 137 & -- & -- & none & none & 199\\
+free, divergence: moyra / plate / \code{SPLINE6} & \multicolumn{7}{c}{351--356 / 349--355 / 405--408}\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+\item With the plate spline Nastran and moyra agree over the whole range: divergence within 3.1\,\% (locked) and 0.9\,\% (free), onset of the folding flutter within 4.5\,\%, its end within 7\,\%.  The forward flutter region reaches a little further in
+Nastran, beyond $\chi=-5^\circ$ instead of $-8.6^\circ$.
+\item \emph{The finite-surface spline \code{SPLINE6} is the outlier.}  Same deck, same beams, same lattice; at $\chi=15^\circ$ locked divergence is 448\,m/s with \code{SPLINE6}, 316\,m/s with \code{SPLINE1} and 319\,m/s with the beam spline \code{SPLINE2}.  Static flexibility (SOL\,101) and the lift of the rigid
+wing (SOL\,144) agree with moyra to 0.2 and 0.5\,\%; the difference lies between them.  With \code{SPLINE6} the lift next to the hinge \emph{falls} by 4\,\% at 100\,m/s although the wing there is twisted nose-up by $0.09\,\alpha$: probably the spline is not extended correctly to the corner of the panel beyond
+the last rib of the swept wing.
+\item \emph{Consequence for Fig.~13 of the paper} (Mach 0.78): locked divergence at $\chi=30^\circ$ falls from 400 to 298\,m/s, at $\chi=-25^\circ$ from 219 to 204, free divergence from 349 to 310.  Onset of the folding flutter changes by 3\,\% (7\,\% for aft rake).  Both hinge states are free of
+instability up to 259\,m/s (10\,\% above cruise) for $9^\circ<\chi<35^\circ$ instead of $-7^\circ<\chi<36^\circ$.  The trends stay: aft rake raises locked divergence and removes the flutter.
+\end{itemize}
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{a320_check.png}
+\caption{Left: Mach 0, moyra against Nastran with two splines (pairs: symmetric and antisymmetric modes).  Right: Mach 0.78, the results of the paper and the same deck with the plate spline.}
+\label{fig:a320check}
+\end{figure}
+
+\paragraph{What the model needed} (new options of \code{ffwt\_aeroelastic}; step by step the locked divergence at $\chi=15^\circ$ moved between 320 and 350\,m/s):
+\begin{itemize}
+\item \code{bound=True}: downwash of the bound vortices.  With the complete horseshoe vortices at the three-quarter chord, less the part $\Gamma/(\pi c)$ of the strip's own section, the steady state is Weissinger's method.  Lift slope of a wing with $45^\circ$ sweep and aspect ratio 5: 3.443, as in the textbook
+example of Bertin and Smith.  On swept wings the trailing filaments alone put too much lift outboard.
+\item \code{tip=(2,2,1)}: flexible wingtip, a second exact beam behind the hinge.
+\item \code{connector=True}: the unswept part inside the fuselage.  It must not be modelled as a continuation of the swept axis: bending of a swept root turns the wing nose-up, bending of an unswept one does not, its torsion does.
+\item Five torsion functions instead of three: $GJ$ falls by a factor of 65 to the hinge, the wing twists mostly there.
+\end{itemize}
+
+\emph{Limits.}  Attached, incompressible flow; Reynolds number about 35 times (iso-Froude) and 150 times (iso-frequency) too small in the tunnel; root fixed, no fuselage motion; no jig twist, so that the load distribution is not that of the aircraft; a hinge without friction.  With load nothing was computed above 300\,m/s of the aircraft.
+\clearpage

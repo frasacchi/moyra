@@ -114,6 +114,10 @@ def test_pk_method_is_right_at_the_onset_only():
 def test_aileron_control():
     """Thin-airfoil flap; the law of ``control.py`` removes flutter and dynamic divergence; rate signals alone cannot remove static divergence of the held wing."""
     from moyra.multibody.aero import flap_coefficients
+
+    for name in ("control", "plots"):  # other examples have modules of the same names
+        sys.modules.pop(name, None)
+    sys.path.insert(0, str(HERE))
     import control as c
 
     np.testing.assert_allclose(flap_coefficients(0.25), (0.6090, -0.6495), atol=1e-4)  # Theodorsen T10/pi, -(T4 + T10)/2 with the hinge at half a semichord

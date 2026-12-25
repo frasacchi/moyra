@@ -1,0 +1,249 @@
+"""Figures of the scaled A320neo-class wing.
+
+    python plots.py                 # all of: planform map tunnel rake check (need the results of coco_a320.m; check also data/nastran.json, see nastran_a320.m)
+"""
+import json
+import pathlib
+import sys
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.patheffects as pe
+import matplotlib.pyplot as plt
+import numpy as np
+from matplotlib.patches import Polygon
+
+from a320 import CONDITIONS, SPAN, Aircraft, factors
+
+HERE = pathlib.Path(__file__).resolve().parent
+BLUE, ORANGE, INK, GREY, RUST, LEAF, VIOLET = "#2a78d6", "#eb6834", "#333333", "#9a9a9a", "#b8481a", "#0d7a53", "#6a3fb5"
+STABLE, FLUTTER, REAL = "#e6f5ee", "#fbd9c8", "#e2d8f5"
+HALO = [pe.withStroke(linewidth=3, foreground="w")]
+plt.rcParams.update({"font.size": 10, "axes.spines.top": False, "axes.spines.right": False, "axes.grid": True, "grid.color": "#e6e6e6", "axes.axisbelow": True, "legend.frameon": False})
+LAWS = dict(froude="iso-Froude", frequency="iso-frequency")
+CRAFT = Aircraft()
+K = {law: factors(law, aircraft=CRAFT) for law in LAWS}
+RAKE = "wingtip rake $\\chi$ [deg]"
+
+
+def save(fig, name):
+    (HERE / "results").mkdir(exist_ok=True)
+    fig.savefig(HERE / "results" / f"{name}.png", dpi=170)
+    plt.close(fig)
+
+
+def coco(name, kind, condition):
+    from scipy.io import loadmat
+
+    r = loadmat(HERE / "results" / f"{name}_{kind}_{condition}.mat", simplify_cells=True)
+    return r
+
+
+as_list = lambda v: [v] if isinstance(v, dict) else list(np.atleast_1d(v))
+
+
+def flutter_curves(kind, condition):
+    """Curves of Hopf points ``(rake, airspeed of the aircraft)``, one frequency [Hz] of the model per curve point where it was computed."""
+    return [(np.atleast_1d(c["chi"]).astype(float), np.atleast_1d(c["V"]).astype(float), np.atleast_1d(c["omega"]).astype(float) / 2 / np.pi) for c in as_list(coco("map", kind, condition)["hopf"])]
+
+
+def word(ax, text, xy, colour=INK, **kw):
+    ax.text(*xy, text, color=colour, path_effects=HALO, zorder=9, **{**dict(ha="center", va="center"), **kw})
+
+
+def twin(ax, law, limits):
+    """Left axis: airspeed of the model; right axis: airspeed of the aircraft it stands for."""
+    k = K[law]["speed"]
+    ax.set(xlim=(-60, 60), ylim=[k * v for v in limits], xlabel=RAKE)
+    r = ax.secondary_yaxis("right", functions=(lambda u: u / k, lambda v: k * v))
+    r.spines["right"].set_visible(True)
+    return r
+
+
+# ---------------------------------------------------------------------- the model
+def planform_():
+    fig, axs = plt.subplots(1, 3, figsize=(15.0, 4.9), layout="constrained", width_ratios=(1.5, 1, 1))
+    a, k, ax = CRAFT, K["froude"]["length"], axs[0]
+    y0, y1 = a.y0 * k, a.y1 * k
+    c0, ch, ct = (c * k for c in a.chord)
+    axis = lambda y: np.where(y < y0, 0.0, a.slope * (y - y0))  # aft positive
+    outline = lambda y, x, c: np.r_[np.c_[y, -(x - 0.3 * c)], np.c_[y, -(x + 0.7 * c)][::-1]]
+    y = np.array([0, y0, y1])
+    ax.add_patch(Polygon(outline(y, axis(y), np.array([c0, c0, ch])), fc="#eceae4", ec=INK, lw=1.2))
+    ax.plot([0, y0, y1], -axis(np.array([0, y0, y1])), color="#8b86a0", lw=4)
+    for chi, colour in ((-60, GREY), (-25, INK), (0, BLUE), (30, ORANGE), (60, GREY)):
+        s, c = np.sin(np.radians(chi)), np.cos(np.radians(chi))
+        dx, dy = k * (a.stick * s - a.shift), k * a.stick * c
+        yt, xt = np.array([y1, y1 + dy]), axis(y1) + np.array([0, dx])
+        ax.add_patch(Polygon(outline(yt, xt, np.array([ch, ct])), fc="none" if colour is GREY else colour, ec=colour, lw=1.1, alpha=1 if colour is GREY else 0.35, zorder=3))
+        ax.plot(yt, -xt, color=colour, lw=1.4, zorder=4)
+        ax.annotate(f"{chi:d}°", (yt[1], -xt[1]), (6, 0), textcoords="offset points", color=colour, fontweight="bold", va="center", path_effects=HALO)
+    h = np.array([-0.35, 0.75]) * ch
+    ax.plot(y1 - np.tan(np.radians(10)) * h, -(axis(y1) + h), color="#b40000", lw=2.2, zorder=5)
+    ax.annotate("hinge, flare 10°", (y1, -(axis(y1) + 0.9 * ch)), (-62, -34), textcoords="offset points", color="#b40000", ha="center", arrowprops=dict(arrowstyle="-", color="#b40000", lw=0.8))
+    for name, (m, X, _) in a.lumps.items():
+        if name != "hinge":
+            ye = (y0 + a.at[name] * (y1 - y0))
+            ax.plot(ye, -(axis(ye) + X[0] * k), "o", color=LEAF, ms=7 + 5 * (name == "engine"), zorder=6)
+            ax.annotate(f"{name}, {1e3 * m * K['froude']['mass']:.0f} g", (ye, -(axis(ye) + X[0] * k)), (9, 7), textcoords="offset points", color=LEAF, path_effects=HALO)
+    ax.annotate("flow", (0.1, 0.47), (0.1, 0.62), ha="center", arrowprops=dict(arrowstyle="-|>", color=INK))
+    ax.axvline(0, color=INK, lw=3)
+    ax.set(aspect="equal", xlim=(-0.03, 1.33), ylim=(-0.22, 0.72), xlabel="span [m]", ylabel="[m]", title="tunnel model: 1.2 m semi-span at $\\chi=-25°$")
+    x = np.linspace(0, 1, 200)
+    for ax, name, title in ((axs[1], "EIx", "bending stiffness $EI$ [N m²]"), (axs[2], "GJ", "torsional stiffness $GJ$ [N m²]")):
+        for law, colour in (("froude", ORANGE), ("frequency", BLUE)):
+            v = np.array([a.beam[name](s) for s in x]) * K[law]["stiffness"]
+            ax.semilogy(y0 + x * (y1 - y0), v, color=colour, lw=2.4)
+            ax.annotate(LAWS[law], (y0 + 0.55 * (y1 - y0), v[110]), (4, 9), textcoords="offset points", color=RUST if colour is ORANGE else BLUE, fontweight="bold")
+        ax.set(xlabel="span [m]", title=title)
+    save(fig, "a320_model")
+
+
+# ---------------------------------------------------------------------- rake and airspeed
+LIMITS = dict(free=(80, 400), locked=(80, 400))
+
+
+def fill(ax, kind, condition, k):
+    """Regions of instability from the curves of COCO: inside of the flutter curves, above static divergence."""
+    for chi, V, _ in flutter_curves(kind, condition):
+        if abs(abs(chi[0]) - 60) < 1 and V[-1] > 400:  # leaves the map at the top: close it over the corner
+            chi, V = np.r_[chi, chi[0]], np.r_[V, V[-1]]
+        ax.fill(chi, k * V, color=FLUTTER, lw=0, zorder=1)
+    d = coco("map", kind, condition)["divergence"]
+    if isinstance(d, dict):
+        o = np.argsort(d["chi"])
+        ax.fill_between(np.asarray(d["chi"])[o], k * np.asarray(d["V"])[o], 1e3, color=REAL, lw=0, zorder=2)
+
+
+def map_():
+    """Both tunnel models without weight and lift: the flutter analysis of the paper, by COCO."""
+    fig, axs = plt.subplots(2, 2, figsize=(14.6, 11.2), layout="constrained")
+    for row, kind in zip(axs, ("free", "locked")):
+        for ax, law in zip(row, LAWS):
+            k, cond = K[law]["speed"], f"{law}_linear"
+            fill(ax, kind, cond, k)
+            for chi, V, f in flutter_curves(kind, cond):
+                below = V < np.interp(chi, *zip(*sorted(zip(*(coco("map", kind, cond)["divergence"][q] for q in ("chi", "V"))))))
+                ax.plot(chi, np.where(below, k * V, np.nan), color=ORANGE, lw=2.6, zorder=4)
+            d = coco("map", kind, cond)["divergence"]
+            ax.plot(d["chi"], k * np.asarray(d["V"]), color=VIOLET, lw=2.6, zorder=4)
+            r = twin(ax, law, LIMITS[kind])
+            ax.axvline(-25, color=GREY, lw=1.1, ls="--", zorder=2)
+            ax.set_facecolor(STABLE)
+            ax.grid(False)
+            ax.set_title(f"{LAWS[law]} model, wingtip {'free to fold' if kind == 'free' else 'locked'}")
+            ax.set_ylabel("tunnel airspeed [m/s]")
+            r.set_ylabel("aircraft [m/s]")
+            V = K[law]["speed"]
+            word(ax, "static divergence", (0, 372 * V), VIOLET, fontsize=11)
+            word(ax, "stable", (5, 230 * V) if kind == "free" else (0, 150 * V), LEAF, fontsize=13)
+            word(ax, "rake = sweep", (-25, 88 * V), GREY, fontsize=8.5)
+            if kind == "free":
+                fs = K[law]["frequency"]
+                word(ax, f"flutter, {1.1 * fs:.1f} Hz\n(folding + bending)", (-40, 178 * V), RUST, fontsize=10)
+                word(ax, f"flutter, {2.4 * fs:.1f} Hz", (-37, 325 * V), RUST, fontsize=10)
+    save(fig, "a320_map")
+
+
+def tunnel_():
+    """Free wingtip with weight and lift: which model shows the flutter of the aircraft in a real tunnel?"""
+    fig, axs = plt.subplots(1, 3, figsize=(16.4, 6.0), layout="constrained", sharey=True)
+    cases = (("flight", "weight as in flight:\niso-Froude, horizontal, 9.81 m/s²;\niso-frequency only with 0.52 m/s²"), ("hanging", "hanging in the tunnel, 9.81 m/s²:\niso-Froude"), ("hanging", "hanging in the tunnel, 9.81 m/s²:\niso-frequency"))
+    for i, (ax, (mount, title)) in enumerate(zip(axs, cases)):
+        for chi, V, f in flutter_curves("free", "froude_linear"):
+            ax.plot(chi, V, color=GREY, lw=1.4, ls="--", zorder=2)
+        for law, colour, w in ((("froude", ORANGE, 4.6), ("frequency", BLUE, 1.7)) if i == 0 else ((("froude", ORANGE, 2.8),) if i == 1 else (("frequency", BLUE, 2.8),))):
+            for chi, V, f in flutter_curves("free", f"{law}_{mount}"):
+                ax.plot(chi, V, color=colour, lw=w, zorder=4 if colour is ORANGE else 5)
+        ax.set(xlim=(-60, 60), ylim=(80, 400), xlabel=RAKE, title=title)
+        ax.axvline(-25, color=GREY, lw=0.8, ls=":")
+    axs[0].set_ylabel("airspeed of the aircraft [m/s]")
+    axs[0].plot([], [], color=ORANGE, lw=4.6, label="iso-Froude model")
+    axs[0].plot([], [], color=BLUE, lw=1.7, label="iso-frequency model")
+    axs[0].plot([], [], color=GREY, lw=1.4, ls="--", label="without weight and lift")
+    axs[0].legend(loc="upper right")
+    for ax in axs:
+        ax.axhspan(300, 400, color="#f4f4f4", lw=0, zorder=0)
+        word(ax, "not computed with load", (28, 310), GREY, fontsize=9)
+    word(axs[1], "flutter as in flight,\nother rake angles", (-38, 160), RUST, fontsize=10)
+    word(axs[2], "no flutter below 257 m/s:\nthe hanging wingtip is held\nby its weight", (0, 180), BLUE, fontsize=11)
+    save(fig, "a320_tunnel")
+
+
+def rake_():
+    """One-parameter continuation in the rake at fixed airspeeds, weight as in flight, with limit cycles."""
+    fig, axs = plt.subplots(2, 2, figsize=(14.6, 9.6), layout="constrained", sharex=True, sharey="row")
+    for col, law in zip(axs.T, LAWS):
+        cond = f"{law}_flight"
+        for r, colour in zip(as_list(coco("rake", "free", cond)["out"]), (ORANGE, BLUE, LEAF)):
+            chi, fold, bend, un = (np.asarray(r[k], float) for k in ("rake", "fold", "bend", "unstable"))
+            for ax, v in ((col[0], fold), (col[1], 100 * bend)):
+                ax.plot(chi, v, color=colour, lw=1.6, ls=":")
+                ends = np.r_[-60, np.sort(np.atleast_1d(r["chi"])), 60]
+                for a, b in zip(ends[:-1], ends[1:]):  # stable between two Hopf points
+                    if np.interp((a + b) / 2, chi, un) < 0.5:
+                        x = np.linspace(a, b, 60)
+                        ax.plot(x, np.interp(x, chi, v), color=colour, lw=2.8)
+                for c in np.atleast_1d(r["chi"]):
+                    ax.plot(c, np.interp(c, chi, v), "o", ms=7, mfc="w", mec=colour, mew=1.8, zorder=6)
+            col[0].plot([], [], color=colour, lw=2.6, label=f"{r['speed']:.1f} m/s (aircraft {r['V']:.0f})")
+        for c in as_list(coco("cycles", "free", cond)["out"]):
+            if np.size(c["chi"]) > 1:
+                colour = {140: ORANGE, 160: BLUE, 220: LEAF}[int(round(float(c["V"])))]
+                gone = np.ptp(np.atleast_2d(c["fold"]), axis=0) < 0.2  # the cycle has shrunk into the steady state: end of the branch
+                last = next((i for i in range(2, gone.size) if gone[i]), gone.size)
+                for ax, v in ((col[0], np.atleast_2d(c["fold"])), (col[1], 100 * np.atleast_2d(c["bend"]))):
+                    for side in v:
+                        ax.plot(np.atleast_1d(c["chi"])[:last], side[:last], color=colour, lw=1.1, alpha=0.9)
+        col[0].set_title(f"{LAWS[law]} model")
+        col[0].legend(loc="lower right", title="tunnel airspeed")
+        col[1].set(xlabel=RAKE, xlim=(-60, 60))
+    axs[0, 0].set_ylabel("fold angle [deg]")
+    axs[1, 0].set_ylabel("deflection of the hinge [% of the inner wing]")
+    save(fig, "a320_rake")
+
+
+# ---------------------------------------------------------------------- against Nastran
+def check_():
+    """Aircraft at Mach 0: moyra and doublet lattice with three splines; and what the spline changes in Fig. 13 of the paper."""
+    ref = json.loads((HERE / "data" / "nastran.json").read_text())
+    fig, axs = plt.subplots(2, 2, figsize=(14.6, 10.6), layout="constrained", sharex=True)
+    tables = {(t["spline"], t["mach"]): t["rows"] for t in ref}
+    for (ax, bx), kind in zip(axs, ("free", "locked")):
+        for chi, V, f in flutter_curves(kind, "froude_linear"):
+            ax.plot(chi, V, color=ORANGE, lw=2.6)
+        d = coco("map", kind, "froude_linear")["divergence"]
+        ax.plot(d["chi"], d["V"], color=VIOLET, lw=2.6)
+        for key, mark, ms, face in ((("plate", 0.0), "s", 6.5, None), (("surface6", 0.0), "x", 7, None)):
+            for r in tables.get(key, ()):
+                if r["locked"] == (kind == "locked"):
+                    for v, f, s in r["events"]:
+                        if v < (430 if f == 0 else 345):
+                            ax.plot(r["rake"], v, mark, ms=ms, mec=VIOLET if f == 0 else RUST, mfc="w" if mark == "s" else None, mew=1.7, zorder=6, alpha=1 if mark == "s" else 0.75)
+        ax.set(ylim=(80, 480), xlim=(-62, 62), ylabel="airspeed of the aircraft [m/s]", title=f"wingtip {'free' if kind == 'free' else 'locked'}, Mach 0")
+        for key, colour, label in ((("surface6", 0.78), GREY, "SPLINE6, as in the paper"), (("plate", 0.78), INK, "plate spline (SPLINE4, IPS)")):
+            rows = sorted((r for r in tables.get(key, ()) if r["locked"] == (kind == "locked")), key=lambda r: r["rake"])
+            x = [r["rake"] for r in rows]
+            for what, ls in (("flutter", "--"), ("divergence", "-")):
+                y = [next((v for v, f, s in r["events"] if s > 0 and (f == 0) == (what == "divergence") and v < 430), np.nan) for r in rows]
+                if what == "flutter":
+                    y = [v if v < 300 else np.nan for v in y]
+                if np.isfinite(y).any() and not (kind == "locked" and what == "flutter"):
+                    bx.plot(x, y, color=colour, ls=ls, lw=2.2, marker="o", ms=4, label=f"{label}: {what}")
+        bx.set(ylim=(80, 480), title=f"wingtip {'free' if kind == 'free' else 'locked'}, Mach 0.78: the same deck, two splines")
+        bx.legend(loc="lower right" if kind == "locked" else "upper left", ncols=2 if kind == "free" else 1, fontsize=9)
+    ax = axs[0, 0]
+    ax.plot([], [], color=ORANGE, lw=2.6, label="moyra (COCO): flutter")
+    ax.plot([], [], color=VIOLET, lw=2.6, label="moyra (COCO): static divergence")
+    ax.plot([], [], "s", mfc="w", mec=INK, mew=1.7, label="Nastran, plate spline")
+    ax.plot([], [], "x", mec=INK, mew=1.7, label="Nastran, SPLINE6")
+    ax.legend(loc="upper left", ncols=2, fontsize=9)
+    for ax in axs[1]:
+        ax.set(xlabel=RAKE, xlim=(-62, 62))
+    save(fig, "a320_check")
+
+
+if __name__ == "__main__":
+    for step in sys.argv[1:] or ["planform", "map", "tunnel", "rake", "check"]:
+        dict(planform=planform_, map=map_, tunnel=tunnel_, rake=rake_, check=check_)[step]()

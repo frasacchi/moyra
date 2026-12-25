@@ -1,6 +1,6 @@
 """Figures of the scaled A320neo-class wing.
 
-    python plots.py                 # all of: planform reduction map tunnel hanging built speed soft convert rake check (need the results of coco_a320.m; check also data/nastran.json, see nastran_a320.m)
+    python plots.py                 # all of: planform reduction map tunnel hanging built speed soft convert compare rake check (need the results of coco_a320.m; check also data/nastran.json, see nastran_a320.m)
 """
 import json
 import pathlib
@@ -359,6 +359,47 @@ def soft_(wing="soft13", name="soft", span=1.3, spots=((-45, 24.5), (0, 24.8))):
     save(fig, f"{name}_speed")
 
 
+def compare_():
+    """Flutter regions of the 1.2 m iso-Froude model over those of the full-size aircraft, both computed with COCO: tunnel speed on the left axis, aircraft speed on the right one."""
+    k = K["froude"]["speed"]
+    fig, axs = plt.subplots(1, 3, figsize=(17.0, 6.8), layout="constrained")
+    cases = (("free", "full_flight", "froude12_hanging", "wingtip free, model hanging"), ("free", "full_flight", "froude12_horizontal", "wingtip free, model horizontal"), ("locked", "full_linear", "froude12_linear", "wingtip locked, without weight"))
+    top = 60.0
+    for ax, (kind, full, model, title) in zip(axs, cases):
+        ax.set(xlim=(-60, 60), ylim=(20, top), xlabel=RAKE, title=title)
+        ax.set_ylabel("model: tunnel airspeed [m/s]", color=RUST)
+        ax.tick_params(axis="y", colors=RUST)
+        r = ax.secondary_yaxis("right", functions=(lambda u: u / k, lambda v: k * v))
+        r.set_ylabel("aircraft: airspeed at 31 000 ft [m/s]", color=INK)
+        r.spines["right"].set_visible(True)
+        if kind == "locked":
+            for cond, colour, w, ls in ((full, INK, 5.0, "-"), (model, ORANGE, 2.2, "-")):
+                d = coco("map", "locked", cond)["divergence"]
+                o = np.argsort(d["chi"])
+                f = 1.0 if cond.startswith("froude") else k
+                ax.plot(np.asarray(d["chi"])[o], f * np.asarray(d["U"])[o], color=colour, lw=w, ls=ls, zorder=4 if w > 3 else 5, alpha=0.45 if w > 3 else 1)
+            word(ax, "static divergence", (-30, 56.5), INK, fontsize=11)
+        else:
+            for cond, colour, fc, w, z in ((full, INK, "#d9d9d9", 5.0, 2), (model, ORANGE, FLUTTER, 2.6, 4)):
+                for chi, V, _ in flutter_curves("free", cond):
+                    if k * V.min() > top:
+                        continue
+                    closed = abs(abs(chi[0]) - 60) < 1 and abs(chi[0] - chi[-1]) < 1
+                    ax.plot(chi, k * V, color=colour, lw=w, zorder=z + 1, alpha=0.45 if w > 3 else 1)
+                    if closed:
+                        ax.fill(chi, k * V, color=fc, lw=0, zorder=z - 1, alpha=0.75)
+        ax.axhline(50, color=INK, lw=1.0, ls="--", zorder=6)
+        ax.text(58, 50.4, "top speed of the tunnel", ha="right", va="bottom", fontsize=8.5, color=INK, zorder=9, path_effects=HALO)
+        for q in (-40, -25, 10, 45):
+            ax.axvline(q, color=GREY, lw=0.7, ls=":", zorder=1)
+    axs[0].plot([], [], color=INK, lw=5.0, alpha=0.45, label="A320, full size, in flight (right axis)")
+    axs[0].plot([], [], color=ORANGE, lw=2.6, label="1.2 m iso-Froude model (left axis)")
+    axs[0].legend(loc="lower center", ncols=1)
+    word(axs[0], "folding flutter", (-46, 34.5), RUST, fontsize=10.5)
+    word(axs[0], "aircraft only", (-14, 38.2), INK, fontsize=9.5)
+    save(fig, "compare")
+
+
 def rake_():
     """One-parameter continuation in the rake at fixed airspeeds, weight as in flight, with limit cycles."""
     fig, axs = plt.subplots(2, 2, figsize=(14.6, 9.6), layout="constrained", sharex=True, sharey="row")
@@ -433,5 +474,5 @@ def check_():
 
 
 if __name__ == "__main__":
-    for step in sys.argv[1:] or ["planform", "reduction", "map", "tunnel", "hanging", "built", "speed", "soft", "convert", "rake", "check"]:
-        dict(planform=planform_, reduction=reduction_, map=map_, tunnel=tunnel_, hanging=hanging_, built=built_, speed=speed_, soft=soft_, convert=convert_, rake=rake_, check=check_)[step]()
+    for step in sys.argv[1:] or ["planform", "reduction", "map", "tunnel", "hanging", "built", "speed", "soft", "convert", "compare", "rake", "check"]:
+        dict(planform=planform_, reduction=reduction_, map=map_, tunnel=tunnel_, hanging=hanging_, built=built_, speed=speed_, soft=soft_, convert=convert_, compare=compare_, rake=rake_, check=check_)[step]()

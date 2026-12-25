@@ -29,6 +29,7 @@ for f = fieldnames(w.p)', p.(f{1}) = w.p.(f{1}); end
 [fun,X_,w0] = problem(p,w);  J = fun{2};  n = size(w.T,1);  k = w.k_speed;  file = @(x) fullfile(res,sprintf('%s_%s_%s.mat',x,kind,condition));
 top = opt.top(2-linear);  limit = opt.limit(2-linear);  speeds = opt.speeds;
 if contains(condition,'hanging') && isfield(opt,'hanging'), top = opt.hanging.top;  limit = opt.hanging.limit;  speeds = opt.hanging.speeds; end
+if startsWith(condition,{'full','froude12'}) && isfield(opt,'compare'), top = opt.compare.top;  limit = top;  speeds = opt.compare.speeds; end
 if startsWith(condition,'soft') && isfield(opt,'soft'), top = opt.soft.top;  limit = opt.soft.top;  speeds = opt.soft.speeds;  opt.sweepTop = top; end
 tell = @(varargin) fprintf('%s, %s: %s\n',kind,condition,sprintf(varargin{:}));
 

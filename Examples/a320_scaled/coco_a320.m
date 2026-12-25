@@ -23,6 +23,7 @@ if nargin < 4, coco_dir = fullfile(here,'..','..','..','coco_2025January28'); en
 o = struct('prefix','A320','start',-25,'range',[-60 60],'low',50,'limit',[420 300],'scan',150:2:420,'chi',[-50 -25 30]);   % limit: without and with load; with load beyond: close to divergence, very large deflections
 if strcmp(kind,'free'), o.top = [345 290]; o.speeds = [140 160 220]; o.hanging = struct('top',330,'limit',335,'speeds',[160 280]);
 else, o.top = [330 210]; o.speeds = [150 200]; o.hanging = struct('top',332,'limit',370,'speeds',200); end   % hanging: the first instability only, beyond it very large deflections
+o.compare = struct('top',252,'speeds',[140 160 220 245]);                      % full-size aircraft against the 1.2 m model: up to 58 m/s in the tunnel
 o.soft = struct('top',215,'speeds',[90 115 135 175 205]);                                  % soft13 of built_wing.py: up to 51 m/s
 o.sweep = [-40 -25 10 45];  o.sweepTop = 250;  o.cycles = strcmp(kind,'free');                       % locked: limit cycles only at very large deflections
 coco_rake(here,kind,conditions,steps,coco_dir,o)

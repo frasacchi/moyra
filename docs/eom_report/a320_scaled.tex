@@ -121,7 +121,7 @@ friction: shear in the pin 16\,MPa, bending 160\,MPa, pressure on the printed gr
 \item \emph{Wingtip}: stock bar $3\times6$\,mm on edge, the light shell glued to it, no pads and no screws; one wingtip for every rake.
 \end{itemize}
 With these parts divergence with locked wingtip changes by 2.3\,\% at most (at $\chi=-25^\circ$: 51.7 instead of 52.9\,m/s), the onset of flutter with free wingtip by 1.6\,\%; with load the band of rake without flutter is 6 to $18^\circ$ instead of 4 to $20^\circ$ (steps of $2^\circ$).
-\item A wide flat bar as in the last wing would have room for the screws, but with the right $EI_x$ its $GJ$ is 4 to 5 times too large: divergence with locked wingtip at $\chi=30^\circ$ at 66.7 instead of 80.9\,m/s, at $-60^\circ$ at 69.5 instead of 61.9\,m/s.
+\item (For all rakes and also for divergence; for the planned tests see ``Flat bar and hinge'' below.)  A wide flat bar as in the last wing would have room for the screws, but with the right $EI_x$ its $GJ$ is 4 to 5 times too large: divergence with locked wingtip at $\chi=30^\circ$ at 66.7 instead of 80.9\,m/s, at $-60^\circ$ at 69.5 instead of 61.9\,m/s.
 \end{itemize}
 
 \begin{figure}[p]
@@ -293,6 +293,39 @@ Bars: wing $10.8\times17.3$ to $3.4\times6.7$\,mm, stub $11.3\times17.3$\,mm, wi
 \centering\includegraphics[width=0.9\linewidth]{convert_speed.png}
 \caption{The same wing hanging: fold angle with limit cycles, deflection with locked wingtip.}
 \label{fig:convertspeed}
+\end{figure}
+
+\paragraph{Model and full-size aircraft in one plot} (Figure~\ref{fig:compare}, \code{plots.py compare}).  Both computed with COCO: the aircraft with 45\,m span at 31\,000\,ft with weight as in flight, the exact 1.2\,m model with its bar on edge.  Horizontal, the model repeats the aircraft over the whole map; divergence with locked
+wingtip coincides.  Hanging, the onset of flutter is still right (28.8\,m/s stand for 124.7\,m/s at $\chi=-25^\circ$, the aircraft: 124.7), but the pendulum takes away the upper part of the region (36.1 instead of 44.2\,m/s) and shifts its edge from $4^\circ$ to $-19^\circ$, of the aft region from $20^\circ$ to $38^\circ$.
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{compare.png}
+\caption{Flutter and divergence of the 1.2\,m iso-Froude model (orange, left axes) over those of the full-size aircraft (grey, right axes).}
+\label{fig:compare}
+\end{figure}
+
+\paragraph{Flat bar and hinge} (\code{built\_wing.py -{}-flat}, \code{hinge.py}, Figure~\ref{fig:hinge}).  A solid flat bar cannot have both stiffnesses: whatever its width, $EI/GJ=E/4G=0.67$, needed are 2.7 to 3.6.  For the planned tests this matters little.  Bar straight from $50\times10.9$ to $25\times3.7$\,mm, 6 to 14\,\% softer in
+bending and 3 to 4.5 times too stiff in torsion, 0.75\,kg:
+\begin{center}\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+$\chi$ & $-40^\circ$ & $-25^\circ$ & $10^\circ$ & $45^\circ$\\
+\midrule
+divergence, locked: stiffness of the aircraft [m/s] & 52.8 & 53.0 & 71.8 & 83.8\\
+\quad flat bar & 56.2 & \textbf{52.9} & 56.4 & 69.0\\
+flutter, hanging: stiffness of the aircraft [m/s] & 29.0--42.2 & 30.2--37.2 & none & 36.2--42.2\\
+\quad flat bar & \textbf{28.4}--40.8 & \textbf{30.2}--35.2 & none & \textbf{35.6}--40.8\\
+\bottomrule
+\end{tabular}
+\end{center}
+Onset of flutter within 2\,\% and divergence at $\chi=-25^\circ$ are right; divergence at other rakes is not and must not be converted.  With the flat bar the M3 screws go straight through it, as in the last tunnel wing: no pads, no pins.  The heavier bar leaves 541, 405, 311, 234, 175, 127, 87 and 58\,g for panels 1 to 8 with ballast.
+
+Hinge: steel fork of two 2\,mm plates over the end of the bar, two ball bearings $3\times6\times2.5$\,mm, hardened 3\,mm shaft, aluminium bracket on the wingtip.  Everything lies inside of the aerofoil (10.5\,mm thick) with at least 0.8\,mm left for the skin.  Loads at 45\,m/s: 33\,N of lift on the wingtip, 4\,N\,m if it is locked.  Strength checked by hand only.
+
+\begin{figure}[p]
+\centering\includegraphics[angle=90,height=0.92\textheight]{a320_hinge_A4.png}
+\caption{Hinge on the flat bar.  Reduced here; \code{results/a320\_hinge\_A4.png} is true to its scales on A4.}
+\label{fig:hinge}
 \end{figure}
 
 \paragraph{Continuation in the rake at fixed airspeed} (Figure~\ref{fig:a320rake}).  Iso-Froude model at 32.3, 37.0 and 50.8\,m/s, iso-frequency model at 7.47, 8.53 and 11.7\,m/s: 140, 160 and 220\,m/s of the aircraft.  Rake hardly changes the steady state

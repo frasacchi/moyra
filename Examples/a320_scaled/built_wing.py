@@ -4,6 +4,8 @@
     python built_wing.py --sets             # start values for coco_a320.m, conditions froude13_linear, froude13_hanging, froude13_horizontal (after python a320.py --export free and locked)
     python built_wing.py --sets convert     # the same for the wing whose onset speeds convert to the aircraft and lie below 50 m/s: soft12_linear, ...
     python built_wing.py --sets soft        # the same for the wing that reaches flutter and divergence below 50 m/s: soft13_linear, ...
+    python built_wing.py --sets compare     # full-size aircraft (full_flight, full_linear) and the exact 1.2 m model with its real bar (froude12_hanging, ...), for plots.py compare
+    python built_wing.py --flat             # 1.2 m, solid flat bar instead of the one on edge: flutter, divergence, mass left for the panels
     python built_wing.py --lower            # what brings flutter and divergence down
     python built_wing.py --altitude         # the same wing as a model of the aircraft at a lower altitude: lighter, softer, slower, still iso-Froude
 
@@ -29,6 +31,8 @@ a320.CONDITIONS.update({n.replace("froude13", "soft13"): a320.CONDITIONS[n] for 
 SLIM = 0.93  # all bars 7 % slimmer, flare of the aircraft, semi-span 1.2 m: aircraft speed = 4.33 / 0.93^2 = 5.01 x tunnel speed
 CONVERT = dict(bend=SLIM**4, twist=SLIM**4, all_bars=True)
 a320.CONDITIONS.update(soft12_linear=dict(law="froude"), soft12_hanging=dict(law="froude", gravity="tunnel", mount="hanging", Aoa=AOA), soft12_horizontal=dict(law="froude", gravity="tunnel", Aoa=AOA))
+a320.CONDITIONS.update(full_linear=dict(law="full"), full_flight=dict(law="full", gravity="scaled", Aoa=AOA), froude12_linear=dict(law="froude"),
+                       froude12_hanging=dict(law="froude", gravity="tunnel", mount="hanging", Aoa=AOA), froude12_horizontal=dict(law="froude", gravity="tunnel", Aoa=AOA))
 AIR = {31000: 0.4417, 25000: 0.5489, 20000: 0.6527, 15000: 0.7708, 10000: 0.9046, 5000: 1.0555, 0: 1.225}  # altitude [ft]: density [kg/m^3], standard atmosphere
 
 
@@ -63,6 +67,36 @@ def dimensions():
     err = np.array([(E * b * h**3 / 12 / f["stiffness"] / a.beam["EIx"](t) - 1, SHEAR * torsion(b, h) / f["stiffness"] / a.beam["GJ"](t) - 1) for t, b, h in zip(x, BAR[0] + x * (BAR[1] - BAR[0]), BAR[2] + x * (BAR[3] - BAR[2]))])
     print(f"stiffness of the bar against the scaled aircraft: bending {100 * err[:, 0].min():.1f} to {100 * err[:, 0].max():.1f} %, torsion {100 * err[:, 1].min():.1f} to {100 * err[:, 1].max():.1f} %")
     print(f"mass {m * 12978.1 / 1e3:.2f} kg with engine {m * a.lumps['engine'][0]:.0f} g, landing gear {m * a.lumps['gear'][0]:.0f} g; wingtip {m * a.m_tip:.0f} g; tunnel speed = {f['speed']:.4f} x aircraft speed")
+
+
+FLAT = (50e-3, 25e-3, 10.9e-3, 3.7e-3)  # semi-span 1.2 m: width and thickness at root and hinge, straight in between; 6 to 14 % softer in bending than the scaled aircraft, 3 to 4.5 times too stiff in torsion
+
+
+def flat(locked):
+    """The 1.2 m model with the solid flat bar."""
+    w = Wing(locked)
+    S = factors("froude", aircraft=w.aircraft)["stiffness"]
+    b, t = (lambda x: FLAT[0] + x * (FLAT[1] - FLAT[0])), (lambda x: FLAT[2] + x * (FLAT[3] - FLAT[2]))
+    w.ae.system.set_distribution("wing_R", EIx=lambda x: E * b(x) * t(x) ** 3 / 12 / S, GJ=lambda x: SHEAR * torsion(b(x), t(x)) / S, EIz=lambda x: E * t(x) * b(x) ** 3 / 12 / S)
+    w.values.update({n: np.array(getattr(w.ae.p, n).value, float) for n in ("EIx_w", "GJ_w", "EIz_w")})
+    return w
+
+
+def _flat(job):
+    """Hanging, 4 deg: range of the folding flutter; locked, without weight: divergence.  First entry: flat bar or bar with the stiffness of the aircraft."""
+    solid, kind, rake = job
+    w = flat(kind == "locked") if solid else Wing(kind == "locked")
+    if kind == "locked":
+        U = np.arange(25.0, 95.0, 0.1)
+        return next((u for u, f, s in events(U, w.set("froude", rake=rake).roots(U)) if f < 1e-3 and s > 0), np.nan)
+    w.set("froude", gravity="tunnel", mount="hanging", Aoa=AOA, rake=rake)
+    X, bad, f = np.zeros(w.ae.nX), [], w.factor["frequency"]
+    for U in np.arange(24.0, 48.0, 0.2):
+        X = w.ae.equilibrium(X, U_inf=U, max_step=0.15)
+        r = np.linalg.eigvals(w.ae.jacobian(X, U_inf=U))
+        if r[(r.imag > 0.3 * f) & (r.imag < 11.3 * f)].real.max() > 1e-6:
+            bad.append(U)
+    return (min(bad), max(bad)) if bad else None
 
 
 CASES = {"as built": {}, "bar 5 % slimmer": dict(bend=0.95**4, twist=0.95**4), "bar 10 % slimmer": dict(bend=0.9**4, twist=0.9**4), "bar 16 % slimmer": dict(bend=0.5, twist=0.5),
@@ -105,9 +139,31 @@ if __name__ == "__main__":
         from scipy.io import savemat
 
         for kind in ("free", "locked"):
+            if sys.argv[2:] == ["compare"]:
+                sets = start_sets(Wing(kind == "locked"), kind, ("full_linear", "full_flight")) | start_sets(built(kind == "locked"), kind, ("froude12_linear", "froude12_hanging", "froude12_horizontal"))
+                savemat(HERE / "compiled" / f"A320_{kind.upper()}_C" / "more_compare.mat", dict(sets=sets))
+                continue
             tag, change, file = {"soft": ("soft13", SOFT, "soft"), "convert": ("soft12", CONVERT, "convert"), "": ("froude13", {}, "built")}[(sys.argv[2:] + [""])[0]]
             names = [f"{tag}_{n}" for n in ("linear", "hanging", "horizontal")]
             savemat(HERE / "compiled" / f"A320_{kind.upper()}_C" / f"more_{file}.mat", dict(sets=start_sets(built(kind == "locked", **change), kind, names)))
+    elif sys.argv[1:] == ["--flat"]:
+        from concurrent.futures import ProcessPoolExecutor
+
+        from spar import RHO, panels
+
+        jobs = [(s, k, r) for s in (False, True) for k in ("locked", "free") for r in (-40.0, -25.0, 10.0, 45.0)]
+        with ProcessPoolExecutor(15) as pool:
+            r = dict(zip(jobs, pool.map(_flat, jobs)))
+        for s in (False, True):
+            print("flat bar " if s else "scaled   ", "divergence", [round(float(r[s, "locked", q]), 1) for q in (-40.0, -25.0, 10.0, 45.0)], " flutter", ["none" if r[s, "free", q] is None else "%.1f-%.1f" % r[s, "free", q] for q in (-40.0, -25.0, 10.0, 45.0)])
+        a, x = Aircraft(), (np.arange(400) + 0.5) / 400
+        area = (FLAT[0] + x * (FLAT[1] - FLAT[0])) * (FLAT[2] + x * (FLAT[3] - FLAT[2]))
+        L = factors("froude", aircraft=a)["length"] * a.L
+        for j, p in enumerate(panels(a)[:8]):
+            bar = RHO * area[50 * j : 50 * (j + 1)].mean() * L / 8
+            left = p["demanded"] - bar - 4e-3  # four grams of screws
+            print(f"panel {j + 1}: bar {1e3 * bar:.0f} g, panel with ballast {1e3 * left:.0f} g, bare {1e3 * left / 1.4:.0f} g")
+        print(f"bar {RHO * area.mean() * L:.2f} kg")
     elif sys.argv[1:] in (["--lower"], ["--altitude"]):
         if sys.argv[1] == "--altitude":
             CASES = ALTITUDES

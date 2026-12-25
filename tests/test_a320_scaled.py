@@ -103,6 +103,18 @@ def test_clamped_pads_fit():
         assert c["pin"] / 2 < c["x"] - 1.7 and c["pin"] / 2 > c["bar"][0, 0] + 2
 
 
+def test_hinge_fits_into_the_wing():
+    """Fork, bar and knuckles of the hinge lie far enough below the surface for a skin of 0.8 mm (knuckles, without skin: 0.7 mm); the lower plate holds four threads."""
+    sys.path.insert(0, str(EXAMPLE))
+    import hinge
+
+    sys.path.remove(str(EXAMPLE))
+    assert hinge.clearance(hinge.plate(), hinge.TOP) > 0.8 and hinge.clearance([(p, -y) for f in hinge.FORK for p in f for y in (0.0, hinge.BODY[0])], hinge.KNUCKLE) > 0.7
+    assert np.linalg.norm(hinge.INWARD) == pytest.approx(1.0) and np.degrees(np.arccos(-hinge.INWARD[1])) == pytest.approx(25.43 + 10.0, abs=0.05)
+    fork, tip = hinge.weights()
+    assert fork < 78.0 and tip < 10.0
+
+
 def test_both_models_repeat_the_aircraft(w):
     """Loaded steady state and eigenvalues of the exact, nonlinear model: the same shape, frequencies in the ratio of the scale factors."""
     ae, V, base = w.ae, 170.0, None

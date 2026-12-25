@@ -34,7 +34,8 @@ AOA = np.radians(4.0)  # root incidence with which the aircraft with free wingti
 CONDITIONS = dict(  # keyword arguments of Wing.set
     froude_linear=dict(law="froude"), frequency_linear=dict(law="frequency"),  # no weight, no lift: flutter analysis of the paper
     froude_flight=dict(law="froude", gravity="tunnel", Aoa=AOA), frequency_flight=dict(law="frequency", gravity="scaled", Aoa=AOA),  # weight as in flight
-    froude_hanging=dict(law="froude", gravity="tunnel", mount="hanging", Aoa=AOA), frequency_hanging=dict(law="frequency", gravity="tunnel", mount="hanging", Aoa=AOA))
+    froude_hanging=dict(law="froude", gravity="tunnel", mount="hanging", Aoa=AOA), frequency_hanging=dict(law="frequency", gravity="tunnel", mount="hanging", Aoa=AOA),
+    frequency_hanging_13=dict(law="frequency", gravity="tunnel", mount="hanging", Aoa=AOA, span=1.3))  # the same with a semi-span of 1.3 m
 INCOMPRESSIBLE = 1e6  # speed of sound; the models run at Mach numbers below 0.25
 # units of the parameters: exponents of mass, length, time
 UNITS = dict(L_w=(0, 1, 0), c_root=(0, 1, 0), c_hinge=(0, 1, 0), c_tip=(0, 1, 0), rho_w=(1, -1, 0), Irot_w=(1, 1, 0), EIx_w=(1, 3, -2), EIz_w=(1, 3, -2), GJ_w=(1, 3, -2), rho_f=(1, -1, 0), Irot_f=(1, 1, 0),
@@ -242,17 +243,13 @@ def events(U, r):
     return sorted(out)
 
 
-def export_class(kind):
-    """Compiled class and, in start.mat, the parameters, the scaling of the states and a steady state for every one of ``CONDITIONS``."""
-    from moyra.compiled.matlab import export
+def start_sets(w, kind, conditions=CONDITIONS):
+    """Parameters, scaling of the states and a steady state for the conditions, to start COCO from."""
     from moyra.compiled.wing import CompiledWing
 
-    name = f"A320_{kind.upper()}_C"
-    folder = HERE / "compiled" / name
-    folder.mkdir(parents=True, exist_ok=True)
-    w = Wing(kind == "locked")
     ae, sets = w.ae, {}
-    for key, kw in CONDITIONS.items():
+    for key in conditions:
+        kw = CONDITIONS[key]
         w.set(**kw)
         U, X = 60.0 * w.factor["speed"], np.zeros(ae.nX)
         ae.set_values(U_inf=U)
@@ -263,6 +260,19 @@ def export_class(kind):
             X = ae.equilibrium(X, max_step=0.15)
         P = {k: v for k, v in CompiledWing(ae).parameters.items()}
         sets[key] = dict(p=P, X0=X[:, None], T=T, V0=60.0, **{f"k_{k}": v for k, v in w.factor.items()})
+    return sets
+
+
+def export_class(kind):
+    """Compiled class and, in start.mat, the result of :func:`start_sets`."""
+    from moyra.compiled.matlab import export
+    from moyra.compiled.wing import CompiledWing
+
+    name = f"A320_{kind.upper()}_C"
+    folder = HERE / "compiled" / name
+    folder.mkdir(parents=True, exist_ok=True)
+    w = Wing(kind == "locked")
+    ae, sets = w.ae, start_sets(w, kind)
     w.set("froude", gravity="tunnel", Aoa=AOA)
     ae.set_values(U_inf=20.0)
     states = 1e-2 * np.random.default_rng(0).standard_normal((ae.nX, 3))
@@ -283,7 +293,13 @@ def _table(kind):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--export", choices=("locked", "free"))
+    ap.add_argument("--sets", nargs="+", metavar=("KIND", "CONDITION"), help="conditions added after the export: KIND (free or locked) and their names; no compilation")
     a = ap.parse_args()
+    if a.sets:
+        from scipy.io import savemat
+
+        savemat(HERE / "compiled" / f"A320_{a.sets[0].upper()}_C" / "more.mat", dict(sets=start_sets(Wing(a.sets[0] == "locked"), a.sets[0], a.sets[1:])))
+        sys.exit()
     if a.export:
         export_class(a.export)
         sys.exit()

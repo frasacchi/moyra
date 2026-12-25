@@ -1,6 +1,6 @@
 """Figures of the scaled A320neo-class wing.
 
-    python plots.py                 # all of: planform reduction map tunnel rake check (need the results of coco_a320.m; check also data/nastran.json, see nastran_a320.m)
+    python plots.py                 # all of: planform reduction map tunnel hanging rake check (need the results of coco_a320.m; check also data/nastran.json, see nastran_a320.m)
 """
 import json
 import pathlib
@@ -198,11 +198,42 @@ def tunnel_():
     axs[0].plot([], [], color=GREY, lw=1.4, ls="--", label="without weight and lift")
     axs[0].legend(loc="upper right")
     for ax in axs:
-        ax.axhspan(300, 400, color="#f4f4f4", lw=0, zorder=0)
-        word(ax, "not computed with load", (28, 310), GREY, fontsize=9)
+        ax.axhspan(335 if ax is axs[2] else 300, 400, color="#f4f4f4", lw=0, zorder=0)
+        word(ax, "not computed with load", (28, 390), GREY, fontsize=9)
     word(axs[1], "flutter as in flight,\nother rake angles", (-38, 160), RUST, fontsize=10)
     word(axs[2], "no flutter below 257 m/s:\nthe hanging wingtip is held\nby its weight", (0, 180), BLUE, fontsize=11)
     save(fig, "a320_tunnel")
+
+
+def hanging_():
+    """Wings that hang from the tunnel roof, real gravity, tunnel speed: wingtip free and locked."""
+    fig, axs = plt.subplots(1, 3, figsize=(16.4, 6.2), layout="constrained")
+    cases = (("froude", "froude_hanging", SPAN, "iso-Froude, semi-span 1.2 m", 85), ("frequency", "frequency_hanging", SPAN, "iso-frequency, semi-span 1.2 m", 23), ("frequency", "frequency_hanging_13", 1.3, "iso-frequency, semi-span 1.3 m", 23))
+    for ax, (law, cond, span, title, top) in zip(axs, cases):
+        k = factors(law, span=span, aircraft=CRAFT)["speed"]
+        for chi, V, _ in flutter_curves("free", "froude_linear"):
+            ax.plot(chi, k * V, color=GREY, lw=1.4, ls="--", zorder=2)
+        d = coco("map", "locked", "froude_linear")["divergence"]
+        ax.plot(d["chi"], k * np.asarray(d["V"]), color=VIOLET, lw=1.4, ls="--", zorder=2)
+        for chi, V, _ in flutter_curves("free", cond):
+            ax.plot(chi, k * V, color=ORANGE, lw=2.8, zorder=4)
+        for chi, V, _ in flutter_curves("locked", cond) if law == "frequency" else ():  # iso-Froude: above 70 m/s, where the wing is bent by half its length
+            ax.plot(chi, k * V, color=VIOLET, lw=2.8, zorder=3)
+        ax.set(xlim=(-60, 60), ylim=(0, top), xlabel=RAKE, title=title)
+        ax.axvline(-25, color=GREY, lw=0.8, ls=":")
+    axs[0].set_ylabel("tunnel airspeed [m/s]")
+    word(axs[0], "folding flutter,\n5 Hz", (-45, 37.5), RUST, fontsize=10.5)
+    word(axs[0], "no folding flutter", (10, 33), LEAF, fontsize=11)
+    word(axs[0], "wingtip locked: bends quickly\nfrom about 45 m/s at $-25°$", (17, 47), VIOLET, fontsize=9.5)
+    for ax, y in zip(axs[1:], (13.7, 14.6)):
+        word(ax, "no folding flutter\nat any rake", (0, 7), LEAF, fontsize=11)
+        word(ax, f"flutter only from {y} m/s", (32, y - 0.6), RUST, fontsize=10)
+    axs[0].plot([], [], color=ORANGE, lw=2.8, label="wingtip free, hanging: flutter")
+    axs[0].plot([], [], color=VIOLET, lw=2.8, label="wingtip locked, hanging: first instability")
+    axs[0].plot([], [], color=GREY, lw=1.4, ls="--", label="free, without weight: flutter")
+    axs[0].plot([], [], color=VIOLET, lw=1.4, ls="--", label="locked, without weight: divergence")
+    axs[0].legend(loc="lower left", fontsize=9)
+    save(fig, "a320_hanging")
 
 
 def rake_():
@@ -279,5 +310,5 @@ def check_():
 
 
 if __name__ == "__main__":
-    for step in sys.argv[1:] or ["planform", "reduction", "map", "tunnel", "rake", "check"]:
-        dict(planform=planform_, reduction=reduction_, map=map_, tunnel=tunnel_, rake=rake_, check=check_)[step]()
+    for step in sys.argv[1:] or ["planform", "reduction", "map", "tunnel", "hanging", "rake", "check"]:
+        dict(planform=planform_, reduction=reduction_, map=map_, tunnel=tunnel_, hanging=hanging_, rake=rake_, check=check_)[step]()

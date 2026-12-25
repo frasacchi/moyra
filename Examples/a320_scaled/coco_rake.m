@@ -3,7 +3,7 @@ function coco_rake(here,kind,conditions,steps,coco_dir,opt)
 %
 %   here     folder of the study: compiled/<prefix>_<KIND>_C with start.mat, results/, runs/
 %   opt      prefix; start: rake of the first run [deg]; range: of the rake; low, limit, top: airspeeds V where maps begin and end and where the first run ends, [without load, with load];
-%            speeds: airspeeds V of the runs over the rake; scan: airspeeds V searched for divergence; chi: rakes at which the step 'states' saves limit cycles
+%            hanging: top, limit and speeds for the hanging wing, which its weight keeps stable longer; speeds: airspeeds V of the runs over the rake; scan: airspeeds V searched for divergence; chi: rakes at which the step 'states' saves limit cycles
 %
 % V is the airspeed in a unit that gives it the size of the rake in degrees: airspeed = k_speed*V.
 if ischar(conditions), conditions = {conditions}; end
@@ -11,7 +11,8 @@ if ischar(steps), steps = {steps}; end
 run(fullfile(coco_dir,'startup.m'));
 res = fullfile(here,'results');  if ~isfolder(res), mkdir(res); end
 name = [opt.prefix '_' upper(kind) '_C'];  folder = fullfile(here,'compiled',name);  addpath(folder);
-s = load(fullfile(folder,'start.mat'));
+s = load(fullfile(folder,'start.mat'));  more = fullfile(folder,'more.mat');                 % more.mat: conditions added after the export
+if isfile(more), m = load(more);  for f = fieldnames(m.sets)', s.sets.(f{1}) = m.sets.(f{1}); end, end
 for c = conditions
 	work = fullfile(here,'runs',[kind '_' c{1}]);  if ~isfolder(work), mkdir(work); end
 	old = cd(work);  restore = onCleanup(@() cd(old));
@@ -25,6 +26,7 @@ w = s.sets.(condition);  linear = endsWith(condition,'linear');  par = {'chi','V
 for f = fieldnames(w.p)', p.(f{1}) = w.p.(f{1}); end
 [fun,X_,w0] = problem(p,w);  J = fun{2};  n = size(w.T,1);  k = w.k_speed;  file = @(x) fullfile(res,sprintf('%s_%s_%s.mat',x,kind,condition));
 top = opt.top(2-linear);  limit = opt.limit(2-linear);  speeds = opt.speeds;
+if contains(condition,'hanging') && isfield(opt,'hanging'), top = opt.hanging.top;  limit = opt.hanging.limit;  speeds = opt.hanging.speeds; end
 tell = @(varargin) fprintf('%s, %s: %s\n',kind,condition,sprintf(varargin{:}));
 
 if any(strcmp(steps,'speed'))

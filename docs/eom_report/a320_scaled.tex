@@ -247,7 +247,7 @@ Bending stiffness sets the divergence, flare the onset of flutter.  Any change e
 \item Folding flutter, hanging: 18.8--23.8\,m/s at $\chi=-25^\circ$ (fold angle $-2$ to $32^\circ$), 18.0--26.6 at $-40^\circ$ ($-14$ to $43^\circ$), 24.3--29.8 at $45^\circ$ ($-16$ to $53^\circ$), none for $-17^\circ<\chi<37^\circ$.  A second flutter begins at 38.6\,m/s for $\chi=-40^\circ$; none at $-25^\circ$ below 50\,m/s.
 \item Horizontal: folding flutter at every rake, 18.8--32.6\,m/s at $-25^\circ$.
 \end{itemize}
-The price: the wing is twice as heavy as its stiffness would need for iso-Froude scaling, and the flare is not that of the aircraft.  It shows the same mechanisms, not the speeds of the A320.
+The price: the wing is twice as heavy as its stiffness would need for iso-Froude scaling, and the flare is not that of the aircraft.  With the other flare it shows the same mechanisms, not the speeds of the A320; a version whose speeds convert follows below.
 
 \emph{Exact scaling at a lower altitude} (\code{-{}-altitude}).  The model may stand for the aircraft in denser air: masses and stiffnesses go like the density ratio $r$, gravity stays right.  Divergence falls to 45.3 (20\,000\,ft), 38.5 (10\,000\,ft) and 33.1\,m/s (sea level), but the wingtip becomes light (83, 60, 44\,g) and
 the folding flutter at $\chi=-25^\circ$ disappears for the hanging wing: at these altitudes the aircraft itself does not have it.  Good for a test of divergence only.
@@ -261,6 +261,38 @@ the folding flutter at $\chi=-25^\circ$ disappears for the hanging wing: at thes
 \centering\includegraphics[width=0.9\linewidth]{soft_speed.png}
 \caption{Bar 16\,\% slimmer, flare $15^\circ$, hanging: fold angle with limit cycles (left), deflection with locked wingtip (right).}
 \label{fig:softspeed}
+\end{figure}
+
+\paragraph{Lower speeds that still convert to the aircraft: hanging, 1.2\,m, all bars 7\,\% slimmer} (\code{built\_wing.CONVERT}, Figures~\ref{fig:convertmap} and \ref{fig:convertspeed}).  If the flare stays at $10^\circ$ and \emph{all} bars (wing, stub at the wall, wingtip) become slimmer by the factor $s$, masses and shape
+unchanged, every stiffness falls by $s^4$.  Without weight nothing but the scale of the speed changes: aircraft speed $=V/(\sqrt k\,s^2)$, here $5.0\,V$.  Only the weight, $s^{-4}=1.34$ times too large, does not scale, and in a hanging wing it acts along the span instead of normal to it.  What is left of the conversion:
+\begin{center}\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+$\chi$ & tunnel [m/s] & converted [m/s] & aircraft in flight & aircraft without weight\\
+\midrule
+divergence, locked, $-25^\circ$ & 45.7 & 229 & \multicolumn{2}{c}{229}\\
+flutter, $-40^\circ$ & 24.0--34.0 & 120--170 & 126--211 & 132--220\\
+flutter, $-25^\circ$ & 25.7--29.0 & 129--145 & 125--192 & 133--195\\
+flutter, $45^\circ$ & 30.3--35.0 & 152--175 & 159--206 & 165--212\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+\item Divergence and the \emph{onset} of flutter convert, onset within 5\,\% of the aircraft in flight.  The end of the flutter and the range of rake without flutter ($-23^\circ$ to $41^\circ$ instead of $4^\circ$ to $20^\circ$) do not: there the pendulum of the hanging wingtip decides.  For these the test can only validate the model.
+\item $\chi=-25^\circ$ lies $1.5^\circ$ inside the boundary: a little friction in the hinge or a lighter bar removes this flutter (10\,\% slimmer: gone).  $-30^\circ$ or $-40^\circ$ are safer choices.
+\item Divergence need not be reached.  From the difference $\Delta z$ of the deflections at $1^\circ$ and $2^\circ$ of incidence, $\Delta z/V^2$ over $\Delta z$ is a straight line with the slope $1/V_D^2$.  Computed for the exact 1.2\,m model ($V_D=52.9$\,m/s): tests up to 35, 40 and 45\,m/s give 54.1, 53.5 and 53.1\,m/s.
+\end{itemize}
+Bars: wing $10.8\times17.3$ to $3.4\times6.7$\,mm, stub $11.3\times17.3$\,mm, wingtip $2.8\times5.6$\,mm.
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{convert_map.png}
+\caption{1.2\,m, all bars 7\,\% slimmer, flare $10^\circ$: flutter with weight and lift, divergence without.}
+\label{fig:convertmap}
+\end{figure}
+\begin{figure}[ht]
+\centering\includegraphics[width=0.9\linewidth]{convert_speed.png}
+\caption{The same wing hanging: fold angle with limit cycles, deflection with locked wingtip.}
+\label{fig:convertspeed}
 \end{figure}
 
 \paragraph{Continuation in the rake at fixed airspeed} (Figure~\ref{fig:a320rake}).  Iso-Froude model at 32.3, 37.0 and 50.8\,m/s, iso-frequency model at 7.47, 8.53 and 11.7\,m/s: 140, 160 and 220\,m/s of the aircraft.  Rake hardly changes the steady state

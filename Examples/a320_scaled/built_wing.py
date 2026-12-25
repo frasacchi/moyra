@@ -2,6 +2,7 @@
 
     python built_wing.py                    # dimensions
     python built_wing.py --sets             # start values for coco_a320.m, conditions froude13_linear, froude13_hanging, froude13_horizontal (after python a320.py --export free and locked)
+    python built_wing.py --sets convert     # the same for the wing whose onset speeds convert to the aircraft and lie below 50 m/s: soft12_linear, ...
     python built_wing.py --sets soft        # the same for the wing that reaches flutter and divergence below 50 m/s: soft13_linear, ...
     python built_wing.py --lower            # what brings flutter and divergence down
     python built_wing.py --altitude         # the same wing as a model of the aircraft at a lower altitude: lighter, softer, slower, still iso-Froude
@@ -25,12 +26,16 @@ a320.CONDITIONS.update(froude13_linear=dict(law="froude", span=SEMISPAN), froude
 
 SOFT = dict(bend=0.84**4, twist=0.84**4, flare=np.radians(15.0))  # bar 16 % slimmer, flare 15 deg: flutter and divergence within the 50 m/s of the 5 x 7 ft tunnel
 a320.CONDITIONS.update({n.replace("froude13", "soft13"): a320.CONDITIONS[n] for n in ("froude13_linear", "froude13_hanging", "froude13_horizontal")})
-AIR = {31000: 0.4417, 20000: 0.6527, 15000: 0.7708, 10000: 0.9046, 5000: 1.0555, 0: 1.225}  # altitude [ft]: density [kg/m^3], standard atmosphere
+SLIM = 0.93  # all bars 7 % slimmer, flare of the aircraft, semi-span 1.2 m: aircraft speed = 4.33 / 0.93^2 = 5.01 x tunnel speed
+CONVERT = dict(bend=SLIM**4, twist=SLIM**4, all_bars=True)
+a320.CONDITIONS.update(soft12_linear=dict(law="froude"), soft12_hanging=dict(law="froude", gravity="tunnel", mount="hanging", Aoa=AOA), soft12_horizontal=dict(law="froude", gravity="tunnel", Aoa=AOA))
+AIR = {31000: 0.4417, 25000: 0.5489, 20000: 0.6527, 15000: 0.7708, 10000: 0.9046, 5000: 1.0555, 0: 1.225}  # altitude [ft]: density [kg/m^3], standard atmosphere
 
 
-def built(locked, bend=1.0, twist=1.0, tip_mass=1.0, x_ea=0.3, flare=FLARE, altitude=31000):
+def built(locked, bend=1.0, twist=1.0, tip_mass=1.0, x_ea=0.3, flare=FLARE, altitude=31000, all_bars=False):
     """The model with the real bar; ``bend, twist``: factors on its bending and torsional stiffness; ``altitude`` [ft] of the aircraft that the model represents: with the density
-    ratio r masses and stiffnesses of the model go like r, so that the sides of the bar go like r^(1/4)."""
+    ratio r masses and stiffnesses of the model go like r, so that the sides of the bar go like r^(1/4).  ``all_bars``: the factors also hold for the stub at the wall and the bar of the
+    wingtip; then the whole model is softer by one factor and its speeds without weight convert exactly."""
     w = Wing(locked)
     S = factors("froude", span=SEMISPAN, aircraft=w.aircraft)["stiffness"]
     w.aircraft.rho = AIR[altitude]
@@ -39,6 +44,9 @@ def built(locked, bend=1.0, twist=1.0, tip_mass=1.0, x_ea=0.3, flare=FLARE, alti
     w.ae.system.set_distribution("wing_R", EIx=lambda x: bend * E * b(x) * h(x) ** 3 / 12 / S, GJ=lambda x: twist * SHEAR * torsion(b(x), h(x)) / S, EIz=lambda x: bend * E * h(x) * b(x) ** 3 / 12 / S)
     w.values.update({n: np.array(getattr(w.ae.p, n).value, float) for n in ("EIx_w", "GJ_w", "EIz_w")})
     w.values["rho_f"] = tip_mass * w.values["rho_f"]
+    if all_bars:
+        for n, factor in (("k_roll", bend), ("EIx_f", bend), ("EIz_f", bend), ("k_pitch", twist), ("GJ_f", twist)):
+            w.values[n] = factor * w.values[n]
     w.ae.set_values(x_ea=x_ea, Lambda=-flare)
     return w
 
@@ -97,9 +105,9 @@ if __name__ == "__main__":
         from scipy.io import savemat
 
         for kind in ("free", "locked"):
-            soft = sys.argv[2:] == ["soft"]
-            names = [f"{'soft13' if soft else 'froude13'}_{n}" for n in ("linear", "hanging", "horizontal")]
-            savemat(HERE / "compiled" / f"A320_{kind.upper()}_C" / f"more_{'soft' if soft else 'built'}.mat", dict(sets=start_sets(built(kind == "locked", **(SOFT if soft else {})), kind, names)))
+            tag, change, file = {"soft": ("soft13", SOFT, "soft"), "convert": ("soft12", CONVERT, "convert"), "": ("froude13", {}, "built")}[(sys.argv[2:] + [""])[0]]
+            names = [f"{tag}_{n}" for n in ("linear", "hanging", "horizontal")]
+            savemat(HERE / "compiled" / f"A320_{kind.upper()}_C" / f"more_{file}.mat", dict(sets=start_sets(built(kind == "locked", **change), kind, names)))
     elif sys.argv[1:] in (["--lower"], ["--altitude"]):
         if sys.argv[1] == "--altitude":
             CASES = ALTITUDES

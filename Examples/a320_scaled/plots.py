@@ -1,6 +1,6 @@
 """Figures of the scaled A320neo-class wing.
 
-    python plots.py                 # all of: planform reduction map tunnel hanging built speed soft rake check (need the results of coco_a320.m; check also data/nastran.json, see nastran_a320.m)
+    python plots.py                 # all of: planform reduction map tunnel hanging built speed soft convert rake check (need the results of coco_a320.m; check also data/nastran.json, see nastran_a320.m)
 """
 import json
 import pathlib
@@ -236,9 +236,9 @@ def hanging_():
     save(fig, "a320_hanging")
 
 
-def built_(wing="froude13", name="built_map", low=20, note="folding flutter,\n5 Hz"):
+def built_(wing="froude13", name="built_map", low=20, note="folding flutter,\n5 Hz", span=1.3, spots=((-46, 38.5), (-40, 40))):
     """The wing to be built (built_wing.py): flutter and divergence over rake and tunnel speed."""
-    k = factors("froude", span=1.3, aircraft=CRAFT)["speed"]
+    k = factors("froude", span=span, aircraft=CRAFT)["speed"]
     fig, axs = plt.subplots(1, 3, figsize=(16.4, 6.0), layout="constrained", sharey=True)
     d = coco("map", "locked", f"{wing}_linear")["divergence"]
     for ax, cond, title in zip(axs[:2], (f"{wing}_hanging", f"{wing}_horizontal"), ("wingtip free, wing hanging", "wingtip free, wing horizontal")):
@@ -276,8 +276,8 @@ def built_(wing="froude13", name="built_map", low=20, note="folding flutter,\n5 
     for ax in axs:
         ax.set(xlim=(-60, 60), ylim=(low, low + 46), xlabel=RAKE)
     axs[0].set_ylabel("tunnel airspeed [m/s]")
-    word(axs[0], note, (-46, 38.5 if low == 20 else 24.5), RUST, fontsize=11)
-    word(axs[1], note, (-40 if low == 20 else 0, 40 if low == 20 else 24.8), RUST, fontsize=11)
+    word(axs[0], note, spots[0], RUST, fontsize=11)
+    word(axs[1], note, spots[1], RUST, fontsize=11)
     ax.axhline(50, color=INK, lw=1.0, ls="--")
     for ax in axs[:2]:
         ax.axhline(50, color=INK, lw=1.0, ls="--")
@@ -326,14 +326,19 @@ def speed_(wing="froude13", name="built_speed", limits=(16, 60)):
     save(fig, name)
 
 
-def soft_():
+def convert_():
+    """All bars 7 % slimmer, flare of the aircraft, 1.2 m (built_wing.CONVERT)."""
+    soft_("soft12", "convert", 1.2, ((-43, 30), (-35, 33)))
+
+
+def soft_(wing="soft13", name="soft", span=1.3, spots=((-45, 24.5), (0, 24.8))):
     """Bar 16 % slimmer, flare 15 deg (built_wing.SOFT): map, and hanging over the speed."""
-    built_("soft13", "soft_map", low=8, note="folding flutter")
-    k, L = factors("froude", span=1.3, aircraft=CRAFT)["speed"], 1e3 * CRAFT.L * K["froude"]["length"] * 1.3 / SPAN
+    built_(wing, f"{name}_map", low=8, note="folding flutter", span=span, spots=spots)
+    k, L = factors("froude", span=span, aircraft=CRAFT)["speed"], 1e3 * CRAFT.L * K["froude"]["length"] * span / SPAN
     fig, axs = plt.subplots(1, 2, figsize=(14.0, 5.6), layout="constrained")
     colours = {-40: ORANGE, -25: BLUE, 10: LEAF, 45: VIOLET}
     for ax, kind, key, scale in ((axs[0], "free", "fold", 1.0), (axs[1], "locked", "bend", L)):
-        for r in as_list(coco("sweep", kind, "soft13_hanging")["out"]):
+        for r in as_list(coco("sweep", kind, f"{wing}_hanging")["out"]):
             chi, U, v, un = int(round(float(r["chi"]))), k * np.asarray(r["V"], float), scale * np.asarray(r[key], float), np.asarray(r["unstable"], float)
             ax.plot(U, v, color=colours[chi], lw=1.4, ls=":")
             hopf = np.sort(k * np.atleast_1d(r["hopf"]).astype(float)) if np.size(r["hopf"]) else np.array([])
@@ -351,7 +356,7 @@ def soft_():
         ax.legend(loc="upper left")
     axs[0].set(title="wingtip free, hanging", ylabel="fold angle [deg]")
     axs[1].set(title="wingtip locked, hanging", ylabel="height of the hinge above the wing root [mm]")
-    save(fig, "soft_speed")
+    save(fig, f"{name}_speed")
 
 
 def rake_():
@@ -428,5 +433,5 @@ def check_():
 
 
 if __name__ == "__main__":
-    for step in sys.argv[1:] or ["planform", "reduction", "map", "tunnel", "hanging", "built", "speed", "soft", "rake", "check"]:
-        dict(planform=planform_, reduction=reduction_, map=map_, tunnel=tunnel_, hanging=hanging_, built=built_, speed=speed_, soft=soft_, rake=rake_, check=check_)[step]()
+    for step in sys.argv[1:] or ["planform", "reduction", "map", "tunnel", "hanging", "built", "speed", "soft", "convert", "rake", "check"]:
+        dict(planform=planform_, reduction=reduction_, map=map_, tunnel=tunnel_, hanging=hanging_, built=built_, speed=speed_, soft=soft_, convert=convert_, rake=rake_, check=check_)[step]()

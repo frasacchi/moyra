@@ -3,6 +3,8 @@
     python spar.py                  # table for both models
     python spar.py panels           # mass allowance of every panel, room for the screws
     python spar.py tipmass          # rake angles without folding flutter if the wingtip is too light or too heavy
+    python spar.py locate           # what holds the clamped pads in place: divots in the bar or a pin through it
+    python spar.py cycles           # stress in the bar during limit cycles (needs coco_a320('free','froude_flight','states'))
     python spar.py plot             # sections to scale
     python spar.py check            # what the bar cannot match (chordwise stiffness; one wingtip spar for all rakes): flutter and divergence with it, and the stress in the wing
 
@@ -150,7 +152,7 @@ def one_tip(w, stiffer=1.0):
 def _case(args):
     kind, change = args
     w = Wing(kind == "locked")
-    w = dict(aircraft=lambda w: w, bar=with_bar, tip=one_tip, stiff_tip=lambda w: one_tip(w, 10.0), all=lambda w: one_tip(with_bar(w)), simple=with_straight)[change](w)
+    w = dict(aircraft=lambda w: w, bar=with_bar, tip=one_tip, stiff_tip=lambda w: one_tip(w, 10.0), all=lambda w: one_tip(with_bar(w)), simple=with_straight, divots=lambda w: with_locator(w, "divots"), pin=lambda w: with_locator(w, "pin"))[change](w)
     U, rows = np.arange(18.0, 92.0, 0.2), []
     for rake in (-60, -25, 0, 30, 60):
         ev = events(U, w.set("froude", rake=float(rake)).roots(U))
@@ -195,23 +197,64 @@ def _steady(w, U):
     return X
 
 
-def stress(kind, V, law="froude"):
-    """Largest bending stress [MPa] in the bar along the inner wing in steady flow, airspeed ``V`` of the aircraft, root incidence 4 deg, weight as in flight; and the root bending moment [N m]."""
+def _moments(w, q, x):
+    """Bending moment and torque [N m] at the fractions ``x`` of the wing for the coordinates ``q`` of its beam."""
     from moyra.beam.section import kappa_fn
     from moyra.beam.shapes import shape_set
 
-    w = with_bar(Wing(kind == "locked"))
-    w.set(law, gravity="tunnel" if law == "froude" else "scaled", Aoa=AOA)
-    X, a, S = _steady(w, V * w.factor["speed"]), w.aircraft, w.factor["stiffness"]
-    q, L, x = X[w.ae.system.coordinates["wing_R"]], a.L * w.factor["length"], np.linspace(0, 1, 41)
-    n, ang, i = (6, 3, 5), [], 0
-    for m in n:
+    a, S, L, ang, i = w.aircraft, w.factor["stiffness"], w.aircraft.L * w.factor["length"], [], 0
+    for m in (6, 3, 5):
         B = shape_set(m, x * L, L)
         ang.append((q[i : i + m] @ B[0], q[i : i + m] @ B[1]))
         i += m
     kap = kappa_fn(*(v[0] for v in ang), *(v[1] for v in ang))
+    return S * np.array([a.beam["EIx"](t) for t in x]) * kap[0], S * np.array([a.beam["GJ"](t) for t in x]) * kap[1], kap[2]
+
+
+def stress(kind, V, law="froude"):
+    """Largest bending stress [MPa] in the bar along the inner wing in steady flow, airspeed ``V`` of the aircraft, root incidence 4 deg, weight as in flight; and the root bending moment [N m]."""
+    w = with_bar(Wing(kind == "locked"))
+    w.set(law, gravity="tunnel" if law == "froude" else "scaled", Aoa=AOA)
+    X, a, S, x = _steady(w, V * w.factor["speed"]), w.aircraft, w.factor["stiffness"], np.linspace(0, 1, 41)
+    M, _, kz = _moments(w, X[w.ae.system.coordinates["wing_R"]], x)
     bh = np.array([bar(S * a.beam["EIx"](t), S * a.beam["GJ"](t)) for t in x])
-    return E * (abs(kap[0]) * bh[:, 1] / 2 + abs(kap[2]) * bh[:, 0] / 2) / 1e6, S * a.beam["EIx"](0) * kap[0][0], x
+    return (abs(M) * 6 / (bh[:, 0] * bh[:, 1] ** 2) + E * abs(kz) * bh[:, 0] / 2) / 1e6, M[0], x
+
+
+def cycles():
+    """Mean and amplitude of the bending stress, largest shear stress [MPa] at the root and at the eight pads of the straight-tapered bar during limit cycles."""
+    from scipy.io import loadmat
+
+    from a320 import HERE
+
+    w, x = Wing(False).set("froude", gravity="tunnel", Aoa=AOA), np.r_[0, (np.arange(8) + 0.5) / 8]
+    bh = np.array([straight(t) for t in x])
+    J = np.array([torsion(*v) for v in bh])
+    for c in np.atleast_1d(loadmat(HERE / "results" / "states_free_froude_flight.mat", simplify_cells=True)["out"]):
+        M, T = np.swapaxes([_moments(w, X[w.ae.system.coordinates["wing_R"]], x)[:2] for X in c["X"].T], 0, 1)
+        s, tau = M * 6 / (bh[:, 0] * bh[:, 1] ** 2) / 1e6, abs(T) * bh[:, 0] / J / 1e6
+        print(f"{c['V']:.0f} m/s, rake {c['chi']:.0f} deg: mean", np.round((s.max(0) + s.min(0)) / 2), "amplitude", np.round(np.ptp(s, axis=0) / 2), "shear", np.round(tau.max(0)))
+
+
+def with_locator(w, how, pitch=0.1203):
+    """Straight-tapered bar weakened at every pad: ``"divots"``, 0.5 mm deep and 12 mm long on top and bottom, or ``"pin"``, a 2 mm hole across the bar at half height."""
+    w, S = with_straight(w), factors("froude", aircraft=w.aircraft)["stiffness"]
+
+    def stiff(x):
+        b, h = straight(x)
+        I, J = b * h**3 / 12, torsion(b, h)
+        if how == "divots":
+            q, d = 12e-3 / pitch, 1e-3
+            I, J = I / (1 + q * (h**3 / (h - d) ** 3 - 1)), J / (1 + q * (J / torsion(b, h - d) - 1))
+        elif how == "pin":
+            hole = 2 * np.sqrt(1e-6 - np.linspace(-1e-3, 1e-3, 201) ** 2 + 1e-20)
+            q = 3 * 2e-3 / pitch  # three times the length of the hole: margin for the disturbed zone
+            I, J = I / (1 + q * np.mean(h**3 / (h**3 - hole**3) - 1)), J / (1 + q * np.mean(h / (h - hole) - 1))
+        return E * I / S, G * J / S
+
+    w.ae.system.set_distribution("wing_R", EIx=lambda x: stiff(x)[0], GJ=lambda x: stiff(x)[1])
+    w.values.update({n: np.array(getattr(w.ae.p, n).value, float) for n in ("EIx_w", "GJ_w")})
+    return w
 
 
 def aerofoil(t):
@@ -244,38 +287,6 @@ def plot():
     save(fig, "a320_spar")
 
 
-def plot_screws():
-    """Printed pads that slide over the straight-tapered bar, with M3 screws from below."""
-    import matplotlib.pyplot as plt
-    from matplotlib.patches import Polygon, Rectangle
-
-    from plots import BLUE, GREY, INK, ORANGE, save
-
-    rows = [(j, p) for j, p in enumerate(panels(Aircraft())) if p["name"] in ("wing 1", "wing 4", "wing 8")]
-    fig, axs = plt.subplots(3, 1, figsize=(11.0, 7.4), layout="constrained", sharex=True)
-    for ax, (j, p) in zip(axs, rows):
-        (X, Y), (b, h), c = aerofoil(p["ratio"]), straight((j + 0.5) / 8), p["chord"]
-        x, wide, wall = (12.0, 34.0, 1.0) if j < 2 else (9.0, 28.0, 0.8 if j == 7 else 1.0)
-        ax.fill(1e3 * c * (X - 0.3), 1e3 * c * Y, fc="#f1efe9", ec=INK, lw=1.3)
-        corner = [(500 * b + wall, 500 * h + wall), (500 * b + wall, 2.5), (wide / 2, 2.5)]
-        ax.add_patch(Polygon(corner + [(u, -v) for u, v in corner[::-1]] + [(-u, -v) for u, v in corner] + [(-u, v) for u, v in corner[::-1]], fc="#cfe0f5", ec=INK, lw=0.9, zorder=3))
-        ax.add_patch(Rectangle((-500 * b, -500 * h), 1e3 * b, 1e3 * h, fc=ORANGE, ec=INK, lw=0.8, zorder=4))
-        z = -1e3 * c * np.interp(0.3 + x * 1e-3 / c, X[:80], Y[:80])
-        for u in (-x, x):
-            ax.add_patch(Rectangle((u - 2.5, -1.5), 5, 4, fc="#d9b13b", ec=INK, lw=0.7, zorder=4))
-            ax.add_patch(Rectangle((u - 1.5, z), 3, 2.2 - z, fc=GREY, ec=INK, lw=0.7, zorder=5))
-            ax.add_patch(Polygon([(u - 2.8, z), (u + 2.8, z), (u + 1.5, z + 1.7), (u - 1.5, z + 1.7)], fc=GREY, ec=INK, lw=0.7, zorder=6))
-        ax.set_title(f"{p['name']}: chord {1e3 * c:.0f}, bar {1e3 * b:.1f} x {1e3 * h:.1f}, pad {wide:.0f} mm wide, screws at {x:.0f} mm", loc="left", fontsize=10.5, color=INK)
-        ax.set(aspect="equal", xlim=(-76, 172), ylim=(-19, 19))
-    arrow = dict(color=INK, va="center", arrowprops=dict(arrowstyle="-", color=INK, lw=0.8), zorder=9)
-    axs[0].annotate("aluminium bar", (5.0, 7.0), (36, 9.0), **arrow)
-    axs[0].annotate("printed pad, slid on and glued", (16.5, 1.8), (36, 3.0), **arrow)
-    axs[0].annotate("brass insert, pressed in from above", (14.0, -0.8), (36, -3.0), **arrow)
-    axs[0].annotate("M3 screw from below", (13.2, -9.0), (36, -9.0), **arrow)
-    axs[-1].set_xlabel("square to the spar, from its axis [mm]; outline along the flow")
-    save(fig, "a320_screws")
-
-
 if __name__ == "__main__":
     if sys.argv[1:] == ["check"]:
         from concurrent.futures import ProcessPoolExecutor
@@ -285,7 +296,14 @@ if __name__ == "__main__":
                 print(f"{kind:7s}{change:10s}" + "; ".join(f"{r:4d} deg: {'flutter %.1f, ' % f if f == f else ''}divergence {d:.1f}" for r, f, d in rows), "| with load: flutter from %.2f m/s at -25 deg, from the rake %.2f deg at 37 m/s" % tuple(loaded) if loaded else "")
     elif sys.argv[1:] == ["plot"]:
         plot()
-        plot_screws()
+    elif sys.argv[1:] == ["cycles"]:
+        cycles()
+    elif sys.argv[1:] == ["locate"]:
+        from concurrent.futures import ProcessPoolExecutor
+
+        with ProcessPoolExecutor(6) as pool:
+            for kind, change, rows, _ in pool.map(_case, [(k, c) for k in ("locked", "free") for c in ("simple", "divots", "pin")]):
+                print(f"{kind:7s}{change:10s}" + "; ".join(f"{r:4d} deg: {'flutter %.1f, ' % f if f == f else ''}divergence {d:.1f}" for r, f, d in rows))
     elif sys.argv[1:] == ["tipmass"]:
         from concurrent.futures import ProcessPoolExecutor
 

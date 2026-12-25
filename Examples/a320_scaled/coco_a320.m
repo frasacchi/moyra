@@ -10,6 +10,7 @@ function coco_a320(kind,conditions,steps,coco_dir)
 %   'speed'    steady state over the airspeed at the rake of the wing (-25 deg): Hopf points and starting points for the next step
 %   'rake'     steady state over the rake from -60 to 60 deg at fixed airspeeds: where flutter begins and ends
 %   'map'      rake and airspeed: curves of Hopf points, and for the wing without load the curve of static divergence
+%   'states'   after 'cycles': all states over some of the limit cycles, for the stress in the spar (spar.py cycles)
 %   'cycles'   limit cycles over the rake from the Hopf points of 'rake', one worker for every branch if the Parallel Computing Toolbox is there
 %
 % Continuation parameters: chi [deg] and V [m/s], the airspeed of the aircraft for which the model speed U = k_speed*V stands.  Both have the same size in the steps of COCO, for either
@@ -117,6 +118,18 @@ if any(strcmp(steps,'cycles'))
 		tell('%s%s',run_,sprintf('  %.1f deg: %.2f Hz, fold %.0f to %.0f deg;',[c.chi(j); 1./c.period(j); c.fold(:,j)]));
 	end
 	save(file('cycles'),'out')
+end
+
+if any(strcmp(steps,'states'))
+	out = {};
+	for r = arrayfun(@(d) d.name,dir(fullfile('data','cycles_rake_*')),'UniformOutput',false)'
+		b = coco_bd_read(r{1});  q = arrayfun(@(l) po_read_solution('',r{1},l),sort([b{2:end,strcmp(b(1,:),'LAB')}]));  p_ = [q.p];
+		for c = [-50 -25 30]
+			[d,i] = min(abs(p_(1,:)-c));
+			if d < 6, out{end+1} = struct('run',r{1},'chi',p_(1,i),'V',p_(2,i),'t',q(i).tbp/w0,'X',X_(q(i).xbp')); end %#ok<AGROW>
+		end
+	end
+	save(file('states'),'out')
 end
 end
 

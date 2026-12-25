@@ -86,6 +86,23 @@ def test_solid_bar_as_spar():
     assert spar.bar(*rows["froude"][4][4:6]) == pytest.approx((3.74e-3, 7.18e-3), rel=5e-3)
 
 
+def test_clamped_pads_fit():
+    """Both printed halves of every pad, screws and nuts lie inside the aerofoil, 0.8 mm of skin included; the pin does not meet the screws."""
+    sys.path.insert(0, str(EXAMPLE))
+    import assembly
+    import spar
+
+    sys.path.remove(str(EXAMPLE))
+    a = a320.Aircraft()
+    for j, p in enumerate(spar.panels(a)[:8]):
+        c, half = assembly.clamp(j), assembly.Shell(p, a.sweep).half
+        for part in ("upper", "lower"):
+            assert np.all(np.abs(c[part][:, 1]) <= half(c[part][:, 0]) - assembly.SKIN)
+        end = assembly.SCREWS[j] - half(c["x"])  # of the screw, above half height
+        assert assembly.UPPER - 0.25 * assembly.NUT[0] < end < half(c["x"]) - assembly.SKIN
+        assert c["pin"] / 2 < c["x"] - 1.7 and c["pin"] / 2 > c["bar"][0, 0] + 2
+
+
 def test_both_models_repeat_the_aircraft(w):
     """Loaded steady state and eigenvalues of the exact, nonlinear model: the same shape, frequencies in the ratio of the scale factors."""
     ae, V, base = w.ae, 170.0, None

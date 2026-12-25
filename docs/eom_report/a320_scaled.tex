@@ -81,7 +81,7 @@ wingtip, half & 1080 & 84.7 & 9.2 & $2.7\times6.1$ & $1.3\times2.9$\\
 \item The bar has only 1 to 4\,\% of the demanded chordwise stiffness.  Without load this changes nothing.  With load the flutter at $\chi=-25^\circ$ and the start of the aft region at 160\,m/s of the aircraft, computed with one wingtip spar (that of $\chi=-25^\circ$) for all rakes as well,
 move from 28.80 to 28.76\,m/s and from $20.5^\circ$ to $19.8^\circ$; divergence with locked wingtip changes by 1.6\,\% at most.  One wingtip spar is enough.
 \item Spar 0.28\,kg of the 2.72\,kg that are spread along the wing, spar of the wingtip 12 of 96\,g (iso-Froude): the rest is skin and ballast.
-\item Largest bending stress in steady flow at $4^\circ$ root incidence, iso-Froude: 38\,MPa at 220\,m/s of the aircraft with free wingtip, 113\,MPa at 190\,m/s with locked wingtip.  Limit cycles and gusts were not checked.
+\item Largest bending stress in steady flow at $4^\circ$ root incidence, iso-Froude: 38\,MPa at 220\,m/s of the aircraft with free wingtip, 113\,MPa at 190\,m/s with locked wingtip.  In the limit cycles at 140 to 220\,m/s (rake $-50^\circ$, $-25^\circ$, $30^\circ$; \code{spar.py cycles}) the amplitude is at most 33\,MPa, the shear stress 15\,MPa.  Gusts were not checked.
 \item $GJ\sim b^3h$: an error of 0.05\,mm in $b$ at the hinge changes it by 4\,\% (iso-Froude), 8\,\% (iso-frequency).
 \end{itemize}
 
@@ -91,7 +91,7 @@ move from 28.80 to 28.76\,m/s and from $20.5^\circ$ to $19.8^\circ$; divergence 
 \label{fig:a320spar}
 \end{figure}
 
-\paragraph{Panels and screws} (iso-Froude, Figure~\ref{fig:a320screws}).  Eight panels on the wing, two on the wingtip, cut along the flow, each fixed at one place only so that it adds no stiffness.  Masses in g:
+\paragraph{Panels and screws} (iso-Froude, Figure~\ref{fig:a320assembly}).  Eight panels on the wing, two on the wingtip, cut along the flow, each fixed at one place only so that it adds no stiffness.  Masses in g:
 \begin{center}\small
 \begin{tabular}{@{}lcccccccc|cc@{}}
 \toprule
@@ -110,21 +110,17 @@ printed as last wing & 161 & 148 & 135 & 121 & 108 & 95 & 82 & \textbf{69} & \te
 \begin{itemize}
 \item First line of masses: what is left after spar, pad and screws.  Second line: the centre of mass has to lie on the spar; a bare panel has it at about 40\,\% of the chord, a rod in the nose (5\,\%) moves it to 30\,\%.  Third line: 6.1\,kg per m$^2$ of planform, the printed panels of
 \code{build\_ffwt\_nst.m}.  Panels 1 to 7 need ballast, panel 8 and the wingtip need a lighter construction.
-\item \emph{M3 screws do not fit into the spar itself}: they need a width of about 8\,mm.  Pads milled in one piece with the spar would be difficult to make.  Instead (Figure~\ref{fig:a320screws}):
+\item \emph{M3 screws do not fit into the spar itself}: they need a width of about 8\,mm.  Pads milled in one piece with the spar would be difficult to make.  Instead:
 \begin{itemize}
 \item \emph{Spar of the wing}: a plain bar with four flat faces, width 11.6 to 3.7\,mm, height 18.6 to 7.2\,mm, straight from root to hinge.  $EI_x$ and $GJ$ within 8\,\% everywhere.
-\item \emph{Eight printed pads}, slid over the bar from its thin end and glued, 12\,mm long, wings 5\,mm high, brass inserts pressed in from above so that the screws pull them into the plastic.  Even fully engaged they stiffen a bay by at most 2.4\,\%: the bar needs no correction.
+\item \emph{Eight pads of two printed halves}, 12\,mm long, that clamp the bar from above and below.  The screws of the panel do the clamping: from below through panel and lower half into M3 nuts in the upper half.  Even fully engaged the plastic stiffens a bay by at most 2.4\,\%.
+\item \emph{A steel pin} of 2\,mm across the bar at half height holds the pad in place; it lies in the joint between the halves.  The bending stress is zero there: the bar loses no stiffness that matters, no speed changes by more than 0.3\,m/s.  Divots on top and bottom of the bar
+(0.5\,mm deep, 12\,mm long) also work, but cost up to 4.7\,\% of $EI_x$ in a bay and about 1\,\% of the speeds of flutter and divergence (\code{spar.py locate}).
 \item \emph{Wingtip}: stock bar $3\times6$\,mm on edge, the light shell glued to it, no pads and no screws; one wingtip for every rake.
 \end{itemize}
 With these parts divergence with locked wingtip changes by 2.3\,\% at most (at $\chi=-25^\circ$: 51.7 instead of 52.9\,m/s), the onset of flutter with free wingtip by 1.6\,\%; with load the band of rake without flutter is 6 to $18^\circ$ instead of 4 to $20^\circ$ (steps of $2^\circ$).
 \item A wide flat bar as in the last wing would have room for the screws, but with the right $EI_x$ its $GJ$ is 4 to 5 times too large: divergence with locked wingtip at $\chi=30^\circ$ at 66.7 instead of 80.9\,m/s, at $-60^\circ$ at 69.5 instead of 61.9\,m/s.
 \end{itemize}
-
-\begin{figure}[ht]
-\centering\includegraphics[width=0.86\linewidth]{a320_screws.png}
-\caption{Printed pads on the straight-tapered bar with M3 screws, to scale, iso-Froude model.}
-\label{fig:a320screws}
-\end{figure}
 
 \begin{figure}[p]
 \centering\includegraphics[angle=90,height=0.92\textheight]{a320_assembly_A4.png}

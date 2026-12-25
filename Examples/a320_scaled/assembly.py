@@ -18,18 +18,24 @@ from spar import SCREW, aerofoil, panels, straight
 DPI, PAGE = 300, (3508, 2480)  # A4 landscape
 MM = 25.4 / DPI
 INK, GREY = "#333333", "#8a8a8a"
-COLOUR = dict(bar="#eb6834", pad="#a9c8ee", insert="#d9b13b", body="#ece8dd", screw="#9a9a9a", lid="#cfe6d8")
-SCREWS = (16, 16, 12, 12, 12, 10, 8, 8)  # length of the M3 screws of panels 1 to 8
+COLOUR = dict(bar="#eb6834", upper="#a9c8ee", lower="#6f9fd8", nut="#d9b13b", pin="#f4f4f4", body="#ece8dd", screw="#9a9a9a", lid="#cfe6d8")
+SCREWS = (20, 20, 20, 16, 16, 12, 12, 10)  # length of the M3 countersunk screws of panels 1 to 8, heads flush with the surface
+UPPER, LOWER, GAP = 4.0, 2.5, 0.15  # height of the wings of both halves of a pad above and below half height of the bar; half of the gap that lets the screws clamp
+NUT = 2.4, 5.5  # M3: height, width across flats
 SKIN = 0.8
 
 
 # ---------------------------------------------------------------------- sections, square to the spar: c aft from its axis, z up [mm]
-def pad_outline(j):
+def clamp(j):
+    """The two printed halves of pad ``j`` (outlines), corners of the bar, width of the pad, distance of the screws, length of the 2 mm pin."""
     b, h = (1e3 * v for v in straight((j + 0.5) / 8))
-    wide, wall = 34.0 if j < 2 else 28.0, 0.8 if j == 7 else 1.0
-    q = [(b / 2 + wall, h / 2 + wall), (b / 2 + wall, 2.5), (wide / 2, 2.5)]
-    outline = q + [(u, -v) for u, v in q[::-1]] + [(-u, -v) for u, v in q] + [(-u, v) for u, v in q[::-1]]
-    return np.array(outline), np.array([(b / 2, h / 2), (b / 2, -h / 2), (-b / 2, -h / 2), (-b / 2, h / 2)]), wide, (12.0 if j < 2 else 1e3 * SCREW)
+    wide, x, wall = (34.0, 12.0, 1.0) if j < 2 else (28.0, 1e3 * SCREW, 0.8 if j == 7 else 1.0)
+
+    def half(sign, wing):
+        q = [(b / 2, GAP), (b / 2, h / 2), (-b / 2, h / 2), (-b / 2, GAP), (-wide / 2, GAP), (-wide / 2, wing), (-b / 2 - wall, wing), (-b / 2 - wall, h / 2 + wall), (b / 2 + wall, h / 2 + wall), (b / 2 + wall, wing), (wide / 2, wing), (wide / 2, GAP)]
+        return np.array(q) * (1, sign)
+
+    return dict(upper=half(1, UPPER), lower=half(-1, LOWER), bar=np.array([(b / 2, h / 2), (b / 2, -h / 2), (-b / 2, -h / 2), (-b / 2, h / 2)]), wide=wide, x=x, pin=18.0 if j < 2 else 14.0)
 
 
 class Shell:
@@ -119,13 +125,15 @@ class View:
                 if turn > sharp:
                     self.lines.append((np.array([loop0[i], loop1[i]]), 0.8))
 
-    def turned(self, rings, colour, at):
-        """Body of revolution about the vertical: ``rings`` of (radius, z)."""
-        a = np.linspace(0, 2 * np.pi, 49)[:-1]
-        loops = [np.c_[r * np.cos(a), r * np.sin(a), np.full(48, z)] + np.array(at, float) for r, z in rings]
+    def turned(self, rings, colour, at, n=48):
+        """Body of revolution about the vertical: ``rings`` of (radius, z); ``n = 6``: a nut."""
+        a = np.linspace(0, 2 * np.pi, n + 1)[:-1]
+        loops = [np.c_[r * np.cos(a), r * np.sin(a), np.full(n, z)] + np.array(at, float) for r, z in rings]
         for p, q in zip(loops[:-1], loops[1:]):
-            for i in range(48):
-                self.face([p[i], p[(i + 1) % 48], q[(i + 1) % 48], q[i]], colour)
+            for i in range(n):
+                self.face([p[i], p[(i + 1) % n], q[(i + 1) % n], q[i]], colour)
+                if n < 20:
+                    self.lines.append((np.array([p[i], q[i]]), 0.8))
         for loop in (loops[0], loops[-1]):
             self.face(loop, colour)
         for loop in loops:
@@ -150,36 +158,47 @@ class View:
         return shot.resize((self.w // 2, self.h // 2), Image.LANCZOS)
 
 
-def circle(at, r, z):
-    a = np.linspace(0, 2 * np.pi, 49)[:-1]
-    return np.c_[at[0] + r * np.cos(a), at[1] + r * np.sin(a), np.full(48, z)]
+def circle(at, r, z, n=48):
+    a = np.linspace(0, 2 * np.pi, n + 1)[:-1]
+    return np.c_[at[0] + r * np.cos(a), at[1] + r * np.sin(a), np.full(n, z)]
 
 
 def exploded(shell, box):
-    v, j, L = View(box), 7, 20.0
-    outline, pocket, wide, x = pad_outline(j)
+    v, j, L = View(box), 7, 14.0
+    c = clamp(j)
+    x, corner = c["x"], NUT[1] / np.sqrt(3)
     (b, h), slope = (1e3 * np.array(straight(7.5 / 8))), np.array([-7.9, -11.4]) / 962
     section = lambda s: np.array([(p, q) for p, q in ((1, 1), (1, -1), (-1, -1), (-1, 1))]) * (np.array([b, h]) + slope * s) / 2
-    v.prism(section(-48), (-48, 42), COLOUR["bar"], outline1=section(42))
-    for s in (-6, 6):  # marks where the pad belongs
-        loop = np.c_[np.full(4, s), section(s) * 1.004]
-        v.lines.append((np.vstack([loop, loop[:1]]), 1.6))
-    off = 64.0
-    v.prism(outline, (-6, 6), COLOUR["pad"], holes=[pocket * 1.03], at=(off, 0, 0))
+    up, down, low, high = 16.5, -15.5, -46.0, 41.0
+    v.prism(section(-44), (-44, 44), COLOUR["bar"], outline1=section(44))
+    a = np.linspace(0, 2 * np.pi, 33)[:-1]  # the pin, across the bar
+    ring = lambda u: np.c_[np.cos(a), np.full(32, u), np.sin(a)]
+    for u0, u1 in ((b / 2, c["pin"] / 2), (-c["pin"] / 2, -b / 2)):
+        p, q = ring(u0), ring(u1)
+        for i in range(32):
+            v.face([p[i], p[(i + 1) % 32], q[(i + 1) % 32], q[i]], COLOUR["pin"])
+        v.face(q, COLOUR["pin"])
+        v.lines += [(np.vstack([r, r[:1]]), 0.8) for r in (p, q)]
+    v.prism(c["upper"], (-6, 6), COLOUR["upper"], at=(0, 0, up))
+    v.prism(c["lower"], (-6, 6), COLOUR["lower"], at=(0, 0, down))
     for u in (-x, x):
-        v.face(circle((off, u), 2.5, 2.51), "#5f7893")
-        v.lines.append((np.vstack([circle((off, u), 2.5, 2.52)] * 1 + [circle((off, u), 2.5, 2.52)[:1]]), 0.8))
-        v.turned([(2.5, 0), (2.5, 4)], COLOUR["insert"], (off, u, 16))
-        v.face(circle((off, u), 1.5, 20.01), "#6e5714")
-    low, high = -36.0, 31.0
+        pocket = circle((0, u), corner + 0.1, up + UPPER + 0.02, 6)
+        v.face(pocket, "#5f7893")
+        v.lines.append((np.vstack([pocket, pocket[:1]]), 0.8))
+        v.face(circle((0, u), 1.7, up + UPPER + 0.03), "#39506b")
+        v.turned([(corner, 0), (corner, NUT[0])], COLOUR["nut"], (0, u, up + 11.5), n=6)
+        v.face(circle((0, u), 1.5, up + 11.5 + NUT[0] + 0.02), "#6e5714")
+        v.face(circle((0, u), 1.7, down - GAP + 0.02), "#2f4d73")
+        v.lines.append((np.vstack([circle((0, u), 1.7, down - GAP + 0.03), circle((0, u), 1.7, down - GAP + 0.03)[:1]]), 0.6))
+        g = np.sign(u) * np.array([b / 2, c["pin"] / 2])  # half-round groove for the pin
+        v.face([(-1, g[0], down - GAP + 0.02), (1, g[0], down - GAP + 0.02), (1, g[1], down - GAP + 0.02), (-1, g[1], down - GAP + 0.02)], "#40669a")
     v.prism(shell.body, (-L, L), COLOUR["body"], holes=shell.cells, at=(0, 0, low))
     for u in (-x, x):
-        v.turned([(4.0, -shell.half(u) + SKIN), (4.0, -2.5)], COLOUR["body"], (0, u, low))
-        v.face(circle((0, u), 1.6, low - 2.49), "#6d6a62")
-        z = low - 33.0
-        v.turned([(2.8, 0), (1.5, 1.7), (1.5, SCREWS[j])], COLOUR["screw"], (0, u, z))
+        v.turned([(4.0, -shell.half(u) + SKIN), (4.0, -LOWER)], COLOUR["body"], (0, u, low))
+        v.face(circle((0, u), 1.7, low - LOWER + 0.01), "#6d6a62")
+        v.turned([(2.8, 0), (1.5, 1.7), (1.5, SCREWS[j])], COLOUR["screw"], (0, u, low - 32.0))
     v.prism(shell.lid, (-L, L), COLOUR["lid"], at=(0, 0, high))
-    return v, dict(off=off, low=low, high=high, x=x)
+    return v, dict(up=up, down=down, low=low, high=high, x=x, pin=c["pin"])
 
 
 # ---------------------------------------------------------------------- the sheet
@@ -203,22 +222,21 @@ def sheet():
 
     text(9, H - 9, "Tunnel wing (iso-Froude): how the parts come together", 13, fontweight="bold")
     # ---- exploded view
-    head(9, H - 18, "Exploded view of panel 8, isometric 1:1", "middle 40 mm of the panel; lengths along the bar, along the chord and upwards are true")
-    box = (-52.0, -86.0, 92.0, 62.0)
+    text(9, H - 18, "Panel 8, exploded, 1:1", 10, fontweight="bold")
+    text(9, H - 25.5, "isometric: lengths along the bar,\nalong the chord and upwards are\ntrue; middle 28 mm of the panel", 7.5, color="#666666")
+    box = (-50.0, -90.0, 78.0, 62.0)
     v, m = exploded(shell, box)
     shot = v.image()
-    X0, Y0 = 8.0, 41.0
+    X0, Y0 = 21.0, 38.5
     ax.imshow(np.asarray(shot), extent=(X0, X0 + shot.width * MM, Y0, Y0 + shot.height * MM), interpolation="none", zorder=2)
     at = lambda s, c, z: (v.flat([(s, c, z)])[0][0] - np.array(box[:2])) + (X0, Y0)
     dash = lambda p, q: ax.plot(*zip(at(*p), at(*q)), color=GREY, lw=0.8, ls=(0, (4, 3)), zorder=1)
     for u in (-m["x"], m["x"]):
-        dash((m["off"], u, 2.5), (m["off"], u, 16))
-        dash((0, u, m["low"] - 33 + 8), (0, u, -7.5))
-    dash((0, 0, 5), (0, 0, m["high"]))
-    p, q = at(56, 0, 0), at(43, 0, 0)
-    ax.annotate("", q, p, arrowprops=dict(arrowstyle="-|>", color=INK, lw=1.4), zorder=7)
-    for n, xy, target in ((1, (13, 113), (-45, -1, 4)), (3, (137, 146), (m["off"], 14, 0)), (2, (100, 171), (m["off"], -m["x"] - 2, 18.5)), (4, (134, 72), (0, 45, m["low"] + 2)), (5, (42, 47), (0, -m["x"] - 1, m["low"] - 29)), (6, (26, 152), (-14, -8, m["high"] + 5.5))):
+        dash((0, u, m["low"] - 32 + SCREWS[7]), (0, u, m["up"] + 11.5))
+    dash((0, 0, m["up"] + 5), (0, 0, m["high"]))
+    for n, xy, target in ((1, (22, 113), (-41, -1, 4)), (2, (113, 108), (3, 13, m["down"] - 1.2)), (3, (113, 137), (3, 13, m["up"] + 2)), (4, (118, 164), (0, m["x"] + 1, m["up"] + 13)), (5, (146, 74), (0, 48, m["low"] + 2.5)), (6, (45, 47), (0, -m["x"] - 1, m["low"] - 27)), (7, (112, 178), (8, 6, m["high"] + 5.8))):
         ball(*xy, n, at(*target))
+    ax.annotate("steel pin 2 x 14 mm", at(0, m["pin"] / 2, 0), (107, 124), fontsize=7.5, color=INK, va="center", arrowprops=dict(arrowstyle="-", color=INK, lw=0.6), zorder=9)
     # ---- the wing 1:10
     x0, y0, k = 166.0, 139.5, 100.0  # millimetres of paper per metre of model
     head(163, H - 18, "Whole wing from above, 1:10", "")
@@ -245,7 +263,7 @@ def sheet():
         ym = yr + (yh - yr) * (i + 0.5) / 8
         o, w = np.array([ym, float(axis(ym))]), (17e-3 if i < 2 else 14e-3)
         q = np.array([o + su * 6e-3 * along + sv * w * across for su, sv in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
-        ax.add_patch(Polygon(P(*q.T), fc=COLOUR["pad"], ec=INK, lw=0.6, zorder=5))
+        ax.add_patch(Polygon(P(*q.T), fc=COLOUR["upper"], ec=INK, lw=0.6, zorder=5))
         text(*P([ym], [axis(ym) + 0.5 * chord(ym)])[0], str(i + 1), 7.5, ha="center", zorder=6)
     hinge = np.array([-0.3, 0.7]) * c[1]
     ax.plot(*P(yh - np.tan(np.radians(10)) * hinge, axis(yh) + hinge).T, color="#b40000", lw=1.4, zorder=6)
@@ -258,36 +276,32 @@ def sheet():
     # ---- assembled section 1:1
     head(163, 113.5, "Panel 8 assembled, 1:1", "section square to the bar")
     o = np.array([163 - shell.x[0], 98.5])
-    outline, pocket, _, x = pad_outline(7)
+    x = clamp(7)["x"]
     ring = lambda q: np.asarray(q) + o
     ax.add_patch(Polygon(ring(shell.body), fc=COLOUR["body"], ec=INK, lw=0.7))
     for cell in shell.cells:
         ax.add_patch(Polygon(ring(cell), fc="w", ec=INK, lw=0.4))
     ax.add_patch(Polygon(ring(shell.lid), fc=COLOUR["lid"], ec=INK, lw=0.5))
     for u in (-x, x):
-        ax.add_patch(Rectangle(ring((u - 4, -shell.half(u) + SKIN)), 8, shell.half(u) - SKIN - 2.5, fc=COLOUR["body"], ec=INK, lw=0.4))
+        ax.add_patch(Rectangle(ring((u - 4, -shell.half(u) + SKIN)), 8, shell.half(u) - SKIN - LOWER, fc=COLOUR["body"], ec=INK, lw=0.4))
     section(ax, 7, o, -shell.half(x), 0.5)
     # ---- order of work
-    text(163, 84, "Order of work", 10, fontweight="bold")
-    steps = ((1, "Aluminium bar: mark where the eight pads belong."), (2, "Press two M3 brass inserts into every pad, from above."), (3, "Slide the pads on from the thin end, pad 1 first; glue them at the marks."),
-             (4, "Panel body from below, over bar and pad."), (5, "Two M3 countersunk screws from below, into the inserts."), (6, "Lid on top; close its edges with tape."))
-    for i, (n, line) in enumerate(steps):
-        ball(166, 78 - 6.1 * i, n)
-        text(171, 78 - 6.1 * i, line, 8)
-    text(171, 42.6, "Fit the hinge after step 3: the pads do not pass over it.", 7.5, color="#666666")
+    text(163, 88, "Order of work", 10, fontweight="bold")
+    steps = ("Bar: drill a 2 mm hole at half height for every pad, press in the steel pins.", "Lower half of the pad from below; its groove catches the pin.", "Upper half from above, like a bridge over the bar.",
+             "Two M3 nuts into the pockets of the upper half.", "Panel body from below.", "Two M3 countersunk screws from below: they clamp body, pad and bar.", "Lid on top; close its edges with tape.")
+    for i, line in enumerate(steps):
+        ball(166, 82 - 6.1 * i, i + 1)
+        text(171, 82 - 6.1 * i, line, 8)
     # ---- all pads 1:1
     ax.plot([9, W - 9], [40, 40], color="#cccccc", lw=0.8)
-    text(9, 36.3, "The eight printed pads on the bar, 1:1", 10, fontweight="bold")
-    text(90, 36.2, "12 mm long along the bar; holes 0.15 mm larger on each side for the glue; below: bar at the pad; screw, depth of its head below the surface", 7.5, color="#666666")
+    text(9, 36.3, "The eight pads clamped on the bar, 1:1", 10, fontweight="bold")
+    text(90, 36.2, "12 mm long along the bar; gap of 0.3 mm between the halves so that they clamp; below: bar at the pad, screws, pin", 7.5, color="#666666")
     x = 9.0
     for j in range(8):
-        wide = pad_outline(j)[2]
+        wide, pin = clamp(j)["wide"], clamp(j)["pin"]
         section(ax, j, np.array([x + wide / 2, 22.0]), None, 0.5)
         b, h = (1e3 * w for w in straight((j + 0.5) / 8))
-        X, Y = aerofoil(rows[j]["ratio"])
-        surface = 1e3 * rows[j]["chord"] * np.interp(0.3 + pad_outline(j)[3] * np.cos(a.sweep) / 1e3 / rows[j]["chord"], X[:80], Y[:80])
-        sunk = max(round(2 * (surface + 2.2 - SCREWS[j])) / 2, 0)  # so that the screw reaches the top of the insert
-        text(x + wide / 2, 8.6, f"pad {j + 1}: {b:.1f} x {h:.1f}\nM3 x {SCREWS[j]}, " + (f"sunk {sunk:.1f}" if sunk else "flush"), 7, ha="center")
+        text(x + wide / 2, 8.6, f"pad {j + 1}: {b:.1f} x {h:.1f}\nM3 x {SCREWS[j]}, pin 2 x {pin:.0f}", 7, ha="center")
         x += wide + 5.3
     ax.plot([W - 61, W - 11], [H - 9, H - 9], color=INK, lw=1.2)
     for e in (W - 61, W - 11):
@@ -298,17 +312,19 @@ def sheet():
 
 
 def section(ax, j, o, below, lw):
-    """Pad ``j`` with bar and inserts, square to the bar; ``below``: height of the surface for the screw heads."""
-    outline, pocket, _, x = pad_outline(j)
-    ax.add_patch(Polygon(outline + o, fc=COLOUR["pad"], ec=INK, lw=lw, zorder=5))
-    ax.add_patch(Polygon(pocket + o, fc=COLOUR["bar"], ec=INK, lw=lw, zorder=6))
-    for u in (-x, x):
-        ax.add_patch(Rectangle(o + (u - 2.5, -1.5), 5, 4, fc=COLOUR["insert"], ec=INK, lw=lw, zorder=6))
+    """Both halves of pad ``j`` with bar, pin and nuts, square to the bar; ``below``: height of the surface for the screw heads."""
+    c = clamp(j)
+    for part in ("lower", "upper"):
+        ax.add_patch(Polygon(c[part] + o, fc=COLOUR[part], ec=INK, lw=lw, zorder=5))
+    ax.add_patch(Polygon(c["bar"] + o, fc=COLOUR["bar"], ec=INK, lw=lw, zorder=6))
+    ax.add_patch(Rectangle(o - (c["pin"] / 2, 1), c["pin"], 2, fc=COLOUR["pin"], ec=INK, lw=lw, zorder=7))
+    for u in (-c["x"], c["x"]):
         if below is None:
-            ax.add_patch(Rectangle(o + (u - 1.5, -2.5), 3, 5, fc="w", ec=INK, lw=lw, zorder=7))
-        else:
-            ax.add_patch(Rectangle(o + (u - 1.5, below), 3, SCREWS[j], fc=COLOUR["screw"], ec=INK, lw=lw, zorder=7))
-            ax.add_patch(Polygon(o + np.array([(u - 2.8, below), (u + 2.8, below), (u + 1.5, below + 1.7), (u - 1.5, below + 1.7)]), fc=COLOUR["screw"], ec=INK, lw=lw, zorder=8))
+            ax.add_patch(Rectangle(o + (u - 1.6, -LOWER), 3.2, LOWER + UPPER, fc="w", ec=INK, lw=lw, zorder=6))
+        ax.add_patch(Rectangle(o + (u - NUT[1] / 2, UPPER - NUT[0]), NUT[1], NUT[0], fc=COLOUR["nut"], ec=INK, lw=lw, zorder=7))
+        if below is not None:
+            ax.add_patch(Rectangle(o + (u - 1.5, below), 3, SCREWS[j], fc=COLOUR["screw"], ec=INK, lw=lw, zorder=8))
+            ax.add_patch(Polygon(o + np.array([(u - 2.8, below), (u + 2.8, below), (u + 1.5, below + 1.7), (u - 1.5, below + 1.7)]), fc=COLOUR["screw"], ec=INK, lw=lw, zorder=9))
 
 
 if __name__ == "__main__":

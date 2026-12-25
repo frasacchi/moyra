@@ -64,6 +64,21 @@ def test_stiffness_out_of_the_nastran_decks():
         assert deck.connector[k] == pytest.approx(box.connector[k], rel=1e-3)
 
 
+def test_solid_bar_as_spar():
+    """Rectangle with given bending and torsional stiffness, and its size at the hinge of the iso-Froude model."""
+    sys.path.insert(0, str(EXAMPLE))
+    import spar
+
+    sys.path.remove(str(EXAMPLE))
+    assert spar.torsion(1.0, 1.0) == pytest.approx(0.1406, abs=1e-4) and spar.torsion(2.0, 1.0) == pytest.approx(2 * 0.2287, abs=2e-4)  # Timoshenko's table
+    rows = {law: spar.stations(a320.Aircraft(), law) for law in ("froude", "frequency")}
+    for (_, _, c, t, EI, GJ, _, _), slow in zip(rows["froude"], rows["frequency"]):
+        b, h = spar.bar(EI, GJ)
+        assert (spar.E * b * h**3 / 12, spar.G * spar.torsion(b, h)) == pytest.approx((EI, GJ)) and h < 0.75 * c * t  # fits into the aerofoil
+        assert spar.bar(*slow[4:6]) == pytest.approx((b * (1.2 / 22.5) ** 0.25, h * (1.2 / 22.5) ** 0.25))
+    assert spar.bar(*rows["froude"][4][4:6]) == pytest.approx((3.74e-3, 7.18e-3), rel=5e-3)
+
+
 def test_both_models_repeat_the_aircraft(w):
     """Loaded steady state and eigenvalues of the exact, nonlinear model: the same shape, frequencies in the ratio of the scale factors."""
     ae, V, base = w.ae, 170.0, None

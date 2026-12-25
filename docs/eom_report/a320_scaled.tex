@@ -3,7 +3,7 @@
 \label{sec:a320}
 \begin{incode}
 \code{Examples/a320\_scaled/}: \code{a320\_data.m} (planform and masses of the aircraft of \code{parfor\_paramStudy\_a320neo.m}),
-\code{a320\_reduction.m} (its stiffness, out of the Nastran deck), \code{a320.py} (model, scaling, export), \code{coco\_a320.m} (continuation), \code{nastran\_a320.m} (reference), \code{plots.py}; tests
+\code{a320\_reduction.m} (its stiffness, out of the Nastran deck), \code{a320.py} (model, scaling, export), \code{coco\_a320.m} (continuation), \code{spar.py} (dimensions of the spar), \code{nastran\_a320.m} (reference), \code{plots.py}; tests
 \code{test\_a320\_scaled.py}, \code{test\_wing\_options.py}.  The aircraft data are not in the repository.
 \end{incode}
 
@@ -57,6 +57,38 @@ $10^{-8}$ and $10^{-6}$ (test).
 \centering\includegraphics[width=\linewidth]{a320_model.png}
 \caption{Tunnel model with five rake angles, and the stiffness both scalings demand.}
 \label{fig:a320model}
+\end{figure}
+
+\paragraph{Dimensions of the tunnel models} (Figure~\ref{fig:a320spar}).  A solid aluminium bar ($E=70$, $G=26.3$\,GPa) along 30\,\% of the chord, width $b$ along the chord, height $h$.  Two dimensions match two stiffnesses, $EI_x=Ebh^3/12$ and $GJ$ (Saint-Venant).  All lengths in mm:
+\begin{center}\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+ & from the plane & chord & thickness of & $b\times h$ & $b\times h$\\
+ & of symmetry & & the aerofoil & iso-Froude & iso-frequency\\
+\midrule
+wing root & 91 & 253 & 34.3 & $11.5\times18.2$ & $5.5\times8.7$\\
+\quad 25\,\% & 308 & 213 & 27.6 & $9.8\times15.8$ & $4.7\times7.6$\\
+\quad 50\,\% & 526 & 173 & 21.4 & $7.7\times12.9$ & $3.7\times6.2$\\
+\quad 75\,\% & 743 & 133 & 15.7 & $5.7\times10.1$ & $2.7\times4.8$\\
+hinge & 960 & 93.5 & 10.5 & $3.7\times7.2$ & $1.8\times3.5$\\
+wingtip, half & 1080 & 84.7 & 9.2 & $2.7\times6.1$ & $1.3\times2.9$\\
+\quad end & 1200 & 75.9 & 8.0 & $2.9\times3.5$ & $1.4\times1.7$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+\item Another material with the ratio $E/G$ of aluminium: multiply $b$ and $h$ by $(70\,\mathrm{GPa}/E)^{1/4}$.  The skin must not add stiffness: separate segments with gaps.
+\item The bar has only 1 to 4\,\% of the demanded chordwise stiffness.  Without load this changes nothing.  With load the flutter at $\chi=-25^\circ$ and the start of the aft region at 160\,m/s of the aircraft, computed with one wingtip spar (that of $\chi=-25^\circ$) for all rakes as well,
+move from 28.80 to 28.76\,m/s and from $20.5^\circ$ to $19.8^\circ$; divergence with locked wingtip changes by 1.6\,\% at most.  One wingtip spar is enough.
+\item Spar 0.28\,kg of the 2.72\,kg that are spread along the wing, spar of the wingtip 12 of 96\,g (iso-Froude): the rest is skin and ballast.
+\item Largest bending stress in steady flow at $4^\circ$ root incidence, iso-Froude: 38\,MPa at 220\,m/s of the aircraft with free wingtip, 113\,MPa at 190\,m/s with locked wingtip.  Limit cycles and gusts were not checked.
+\item $GJ\sim b^3h$: an error of 0.05\,mm in $b$ at the hinge changes it by 4\,\% (iso-Froude), 8\,\% (iso-frequency).
+\end{itemize}
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{a320_spar.png}
+\caption{Sections of both tunnel models to scale, with the solid bar that has the demanded stiffness.  The outline is a symmetric NACA section with the thickness of the aircraft.}
+\label{fig:a320spar}
 \end{figure}
 
 \paragraph{Rake and airspeed without weight and lift,} the linear flutter analysis of the paper (Figure~\ref{fig:a320map}).  Tunnel speeds:

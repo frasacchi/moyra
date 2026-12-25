@@ -91,6 +91,49 @@ move from 28.80 to 28.76\,m/s and from $20.5^\circ$ to $19.8^\circ$; divergence 
 \label{fig:a320spar}
 \end{figure}
 
+\paragraph{Panels and screws} (iso-Froude, Figure~\ref{fig:a320screws}).  Eight panels on the wing, two on the wingtip, cut along the flow, each fixed at one place only so that it adds no stiffness.  Masses in g:
+\begin{center}\small
+\begin{tabular}{@{}lcccccccc|cc@{}}
+\toprule
+panel & 1 & 2 & 3 & 4 & 5 & 6 & 7 & 8 & tip 1 & tip 2\\
+\midrule
+outer edge at $y$ [mm] & 200 & 308 & 417 & 526 & 634 & 743 & 851 & 960 & 1080 & 1200\\
+mean chord [mm] & 243 & 223 & 203 & 183 & 163 & 143 & 123 & 103 & 89 & 80\\
+aerofoil at the screws [mm] & 32.4 & 29.1 & 25.9 & 22.7 & 19.7 & 16.9 & 14.1 & 11.4 & 9.5 & 8.2\\
+\midrule
+panel with ballast & 641 & 490 & 384 & 295 & 226 & 168 & 119 & 82 & 56 & 18\\
+bare panel & 458 & 350 & 274 & 211 & 161 & 120 & 85 & 59 & 40 & 13\\
+printed as last wing & 161 & 148 & 135 & 121 & 108 & 95 & 82 & \textbf{69} & \textbf{65} & \textbf{59}\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+\item First line of masses: what is left after spar, pad and screws.  Second line: the centre of mass has to lie on the spar; a bare panel has it at about 40\,\% of the chord, a rod in the nose (5\,\%) moves it to 30\,\%.  Third line: 6.1\,kg per m$^2$ of planform, the printed panels of
+\code{build\_ffwt\_nst.m}.  Panels 1 to 7 need ballast, panel 8 and the wingtip need a lighter construction.
+\item \emph{M3 screws do not fit into the spar itself}: they need a width of about 8\,mm (panels 1 to 4).  Instead a pad in the middle of every panel, one piece with the spar, $28\times10\times5$\,mm (4\,mm at the end of the wingtip), two M3 countersunk screws from below, 9\,mm in front of and behind the axis of the spar.
+\item The pads stiffen the spar by up to 8\,\%; uncompensated this raises the divergence and flutter speeds by about 3\,\%.  Between the pads $b$ and $h$ have to be 2\,\% smaller.
+\item A wide flat bar as in the last wing would have room for the screws, but with the right $EI_x$ its $GJ$ is 4 to 5 times too large: divergence with locked wingtip at $\chi=30^\circ$ at 66.7 instead of 80.9\,m/s, at $-60^\circ$ at 69.5 instead of 61.9\,m/s.
+\end{itemize}
+
+\begin{figure}[ht]
+\centering\includegraphics[width=0.86\linewidth]{a320_screws.png}
+\caption{Pads and M3 screws to scale, iso-Froude model.}
+\label{fig:a320screws}
+\end{figure}
+
+\paragraph{The mass of the wingtip decides.}  Rake angles without folding flutter at any airspeed from 110 to 245\,m/s of the aircraft, scanned from $-12^\circ$ to $30.5^\circ$ in steps of $2.5^\circ$ (\code{spar.py tipmass}):
+\begin{center}\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+mass of the wingtip & $-10\,\%$ & nominal & $+3\,\%$ & $+10\,\%$ & $+25\,\%$\\
+\midrule
+no load & all & $-7$ to $28^\circ$ & $-4.5$ to $25.5^\circ$ & $3$ to $18^\circ$ & none\\
+weight and lift & $-7^\circ$ to the end & $5.5$ to $20.5^\circ$ & \textbf{none} & none & none\\
+\bottomrule
+\end{tabular}
+\end{center}
+A wingtip only 3\,\% too heavy closes the band.  Inner panels are less critical: 10\,\% more mass lowers the onset of flutter at $\chi=-25^\circ$ by 2\,\%.  Divergence does not depend on mass.  Not checked with Nastran.
+
 \paragraph{Rake and airspeed without weight and lift,} the linear flutter analysis of the paper (Figure~\ref{fig:a320map}).  Tunnel speeds:
 \begin{center}\small
 \begin{tabular}{@{}lccc@{}}

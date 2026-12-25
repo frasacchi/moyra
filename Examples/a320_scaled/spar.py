@@ -1,6 +1,8 @@
 """Dimensions of the tunnel models: chord and thickness of the wing, and a solid aluminium bar as spar that has the bending and torsional stiffness both scalings demand.
 
     python spar.py                  # table for both models
+    python spar.py panels           # mass allowance of every panel, room for the screws
+    python spar.py tipmass          # rake angles without folding flutter if the wingtip is too light or too heavy
     python spar.py plot             # sections to scale
     python spar.py check            # what the bar cannot match (chordwise stiffness; one wingtip spar for all rakes): flutter and divergence with it, and the stress in the wing
 
@@ -11,7 +13,7 @@ import sys
 import numpy as np
 from scipy.optimize import brentq
 
-from a320 import AOA, SPAN, Aircraft, Wing, events, factors
+from a320 import AOA, SPAN, Aircraft, Wing, events, factors, gauss_points
 
 E, G, RHO = 70e9, 26.3e9, 2700.0  # aluminium
 THICKNESS = (0.1354, 0.1119, 0.1054)  # thickness ratio of the aerofoil of the aircraft at root, hinge and tip (AeroStations of its wings)
@@ -64,6 +66,36 @@ def table(a):
         print(f"straight piece from the plane of symmetry to the wing root: b {1e3 * b:.2f}, h {1e3 * h:.2f} mm")
 
 
+PAD = 28e-3, 10e-3, 5e-3  # block milled on the spar in the middle of every panel: along the chord, along the spar, height [m]
+SCREW = 9e-3  # distance of both M3 screws from the axis of the spar [m]
+PRINTED = 6.1  # mass of the printed panels of the last tunnel wing (build_ffwt_nst.m) per planform area, without ballast [kg/m^2]
+
+
+def panels(a, law="froude", n_wing=8, n_tip=2):
+    """Panels of equal span, each held by one pad: dictionaries with lengths in m and masses in kg.  ``allowed``: what is left for the panel with its ballast after spar, pad and two screws of 1 g;
+    ``bare``: the same without ballast, if the centre of mass of the bare panel is at 40 % of the chord and a rod at 5 % moves it to the spar at 30 %."""
+    f, out = factors(law, aircraft=a), []
+    k, S, m, c = f["length"], f["stiffness"], f["mass"] / f["length"], np.array(a.chord) * f["length"]
+    x, w = gauss_points(a.tip_prop.shape[2])
+    tip = a.tip_prop[-1, 0] * a.m_tip / a.stick / (w @ a.tip_prop[-1, 0])
+    parts = (("wing", n_wing, k * a.L, k * a.y0, k * a.y1, c[:2], THICKNESS[:2], lambda q: a.rho_w(np.clip(q, 0.003, 0.997)), a.beam),
+             ("tip", n_tip, k * a.stick, k * a.y1, SPAN, c[1:], THICKNESS[1:], lambda q: np.interp(q, x, tip), a.reduction[-25]["tip"]))
+    for name, n, L, y0, y1, c, t, rho, beam in parts:
+        for j in range(n):
+            q, mid = (j + (np.arange(60) + 0.5) / 60) / n, (j + 0.5) / n
+            p = dict(name=f"{name} {j + 1}", y=(y0 + (y1 - y0) * j / n, y0 + (y1 - y0) * (j + 1) / n), chord=c[0] + mid * (c[1] - c[0]), ratio=t[0] + mid * (t[1] - t[0]))
+            p["bar"] = bar(S * beam["EIx"](mid), S * beam["GJ"](mid))
+            p["demanded"] = m * L / n * np.mean([rho(v) for v in q])
+            p["spar"] = RHO * L / n * np.mean([np.prod(bar(S * beam["EIx"](v), S * beam["GJ"](v))) for v in q])
+            p["allowed"] = p["demanded"] - p["spar"] - RHO * (PAD[0] - p["bar"][0]) * PAD[1] * PAD[2] - 2e-3
+            p["bare"] = p["allowed"] / (1 + (0.40 - 0.30) / (0.30 - 0.05))
+            p["printed"] = PRINTED * p["chord"] * (p["y"][1] - p["y"][0])
+            X, Y = aerofoil(p["ratio"])
+            p["room"] = min(2 * p["chord"] * np.interp(0.3 + s * SCREW * np.cos(a.sweep) / p["chord"], X[:80], Y[:80]) for s in (-1, 1))
+            out.append(p)
+    return out
+
+
 def with_bar(w):
     """Chordwise stiffness of the bar instead of that of the aircraft (full scale: the ratio of the stiffnesses is the same at every scale)."""
     a, S = w.aircraft, factors("froude", aircraft=w.aircraft)["stiffness"]
@@ -107,6 +139,27 @@ def _case(args):
         U = 160.0 * w.factor["speed"]
         loaded.append(w.ae.hopf("rake", 10.0, 30.0, X0=_steady(w, U), tol=1e-3, U_inf=U)[0])
     return kind, change, rows, loaded
+
+
+def _tip_mass(args):
+    """Rake angles without folding flutter at any airspeed from 110 to 245 m/s of the aircraft; mass of the wingtip times ``q``."""
+    q, load = args
+    w, free = Wing(False), []
+    w.values["rho_f"] = w.values["rho_f"] * q
+    for rake in np.arange(-12.0, 33.0, 2.5):
+        w.set("froude", rake=float(rake), **(dict(gravity="tunnel", Aoa=AOA) if load else {}))
+        s, f = w.factor["speed"], w.factor["frequency"]
+        growth = lambda r: r[(r.imag > 0.5 * f) & (r.imag < 2 * np.pi * 1.7 * f)].real.max()
+        if load:
+            X, worst = _steady(w, 100.0 * s), []
+            for V in (*range(110, 201, 10), 215, 230, 245):
+                X = w.ae.equilibrium(X, U_inf=V * s, max_step=0.15)
+                worst.append(growth(np.linalg.eigvals(w.ae.jacobian(X, U_inf=V * s))))
+        else:
+            worst = [growth(r) for r in w.roots(np.arange(100.0, 262.0, 3.0) * s)]
+        if max(worst) < 1e-6 * f:
+            free.append(float(rake))
+    return q, load, free
 
 
 def _steady(w, U):
@@ -167,6 +220,33 @@ def plot():
     save(fig, "a320_spar")
 
 
+def plot_screws():
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import Polygon, Rectangle
+
+    from plots import BLUE, INK, ORANGE, save
+
+    rows = [p for p in panels(Aircraft()) if p["name"] in ("wing 4", "wing 8", "tip 2")]
+    fig, axs = plt.subplots(3, 1, figsize=(11.0, 6.6), layout="constrained", sharex=True)
+    for ax, p in zip(axs, rows):
+        (X, Y), (b, h), c = aerofoil(p["ratio"]), p["bar"], p["chord"]
+        ax.fill(1e3 * c * (X - 0.3), 1e3 * c * Y, fc="#f1efe9", ec=INK, lw=1.3)
+        t = min(PAD[2], p["room"] - 3.9e-3)
+        ax.add_patch(Rectangle((-500 * PAD[0], -500 * t), 1e3 * PAD[0], 1e3 * t, fc="#f6b596", ec=INK, lw=0.8, zorder=3))
+        ax.add_patch(Rectangle((-500 * b, -500 * h), 1e3 * b, 1e3 * h, fc=ORANGE, ec=INK, lw=0.8, zorder=4))
+        for s in (-1, 1):
+            x0, z = 1e3 * SCREW * s, -500 * p["room"]
+            ax.add_patch(Rectangle((x0 - 1.5, z), 3, 500 * t - z - 0.3, fc=BLUE, ec=INK, lw=0.7, zorder=5))
+            ax.add_patch(Polygon([(x0 - 2.8, z), (x0 + 2.8, z), (x0 + 1.5, z + 1.7), (x0 - 1.5, z + 1.7)], fc=BLUE, ec=INK, lw=0.7, zorder=6))
+        ax.set_title(f"{p['name']}: chord {1e3 * c:.0f}, spar {1e3 * b:.1f} x {1e3 * h:.1f}, aerofoil at the screws {1e3 * p['room']:.1f}, pad {1e3 * PAD[0]:.0f} x {1e3 * t:.1f} mm", loc="left", fontsize=10.5, color=INK)
+        ax.set(aspect="equal", xlim=(-60, 132), ylim=(-13, 13))
+    axs[0].annotate("spar", (3.5, 5.5), (28, 5.2), color=INK, va="center", arrowprops=dict(arrowstyle="-", color=INK, lw=0.8), zorder=9)
+    axs[0].annotate("pad, one piece with the spar", (13.5, 0.5), (28, 0.5), color=INK, va="center", arrowprops=dict(arrowstyle="-", color=INK, lw=0.8), zorder=9)
+    axs[0].annotate("two M3 countersunk screws from below", (10.5, -7.0), (28, -4.2), color=INK, va="center", arrowprops=dict(arrowstyle="-", color=INK, lw=0.8), zorder=9)
+    axs[-1].set_xlabel("square to the spar, from its axis [mm]; outline along the flow")
+    save(fig, "a320_screws")
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["check"]:
         from concurrent.futures import ProcessPoolExecutor
@@ -176,5 +256,16 @@ if __name__ == "__main__":
                 print(f"{kind:7s}{change:10s}" + "; ".join(f"{r:4d} deg: {'flutter %.1f, ' % f if f == f else ''}divergence {d:.1f}" for r, f, d in rows), "| with load: flutter from %.2f m/s at -25 deg, from the rake %.2f deg at 37 m/s" % tuple(loaded) if loaded else "")
     elif sys.argv[1:] == ["plot"]:
         plot()
+        plot_screws()
+    elif sys.argv[1:] == ["tipmass"]:
+        from concurrent.futures import ProcessPoolExecutor
+
+        with ProcessPoolExecutor(12) as pool:
+            for q, load, free in pool.map(_tip_mass, [(q, load) for load in (False, True) for q in (0.9, 1.0, 1.03, 1.06, 1.1, 1.25)]):
+                print(f"wingtip mass x {q:.2f}, {'weight and lift' if load else 'no load'}: no folding flutter for " + (f"{free[0]} to {free[-1]} deg (scanned -12 to 30.5 in steps of 2.5)" if free else "no rake"), flush=True)
+    elif sys.argv[1:] == ["panels"]:
+        print("iso-Froude, masses in g, lengths in mm\n         from   to  chord  aerofoil at the screws  demanded   spar  panel with ballast  bare panel  printed like the last wing")
+        for p in panels(Aircraft()):
+            print(f"{p['name']:7s}{1e3 * p['y'][0]:6.0f}{1e3 * p['y'][1]:6.0f}{1e3 * p['chord']:6.0f}{1e3 * p['room']:14.1f}{1e3 * p['demanded']:20.0f}{1e3 * p['spar']:8.0f}{1e3 * p['allowed']:14.0f}{1e3 * p['bare']:15.0f}{1e3 * p['printed']:18.0f}")
     else:
         table(Aircraft())

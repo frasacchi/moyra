@@ -76,6 +76,9 @@ def test_solid_bar_as_spar():
         b, h = spar.bar(EI, GJ)
         assert (spar.E * b * h**3 / 12, spar.G * spar.torsion(b, h)) == pytest.approx((EI, GJ)) and h < 0.75 * c * t  # fits into the aerofoil
         assert spar.bar(*slow[4:6]) == pytest.approx((b * (1.2 / 22.5) ** 0.25, h * (1.2 / 22.5) ** 0.25))
+    p = spar.panels(a320.Aircraft())
+    assert sum(q["demanded"] for q in p[:8]) == pytest.approx(2.72, abs=0.01) and sum(q["demanded"] for q in p[8:]) == pytest.approx(0.0965, rel=0.02)
+    assert min(q["room"] for q in p) > 7.9e-3  # head and plastic 2.9 mm, thread 4 mm, skin 1 mm
     assert spar.bar(*rows["froude"][4][4:6]) == pytest.approx((3.74e-3, 7.18e-3), rel=5e-3)
 
 

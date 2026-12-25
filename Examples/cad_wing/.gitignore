@@ -1,0 +1,6 @@
+compiled/
+data/
+results/
+runs/
+__pycache__/
+*.mat

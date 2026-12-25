@@ -1,0 +1,45 @@
+\clearpage
+\subsection{The tunnel wing in the CAD: 25 degrees forward, adjustable rake}
+\label{sec:cadwing}
+\begin{incode}
+\code{Examples/cad\_wing/}: \code{cad\_wing.py} (model, export), \code{coco\_cad.m} (continuation, with \code{../a320\_scaled/coco\_rake.m}), \code{nastran\_cad.py}, \code{study.py}, \code{plots.py}; test \code{test\_cad\_wing.py}.  The CAD data are not in the repository.
+\end{incode}
+
+\paragraph{Wing.}  Onshape document VFWFWT, branch B1: planform of the last tunnel wing (span 1158\,mm, chords 177 and 106\,mm), leading edge swept $25^\circ$ forward, flare $15^\circ$, flat spar 4\,mm thick and 50 to 34\,mm wide, wingtip of 283\,g that turns about a pivot 19\,mm outboard of
+the hinge axis (rake $-35$ to $-10^\circ$).  Not the scaled A320 wing of Section~\ref{sec:a320}.
+
+\paragraph{Model.}  Inner wing: exact beam on the spar line, clamped at the wall.  Each of the nine panels with its cover, the aileron and the parts at the hinge are rigid bodies on the beam with the mass, centre of mass and inertia of the CAD.  Wingtip: one rigid body; tip spar and outer panel turn about the
+pivot, bracket, shaft and root piece stay.  Its inertia about the hinge axis agrees with the CAD at all eleven settings within 0.5\,\%.  Assumed, because the CAD has no materials: spar of 7075-T6, printed parts of solid PLA, damping 0.45\,\%, hinge without friction.
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{cad_map.png}
+\caption{Continuation with COCO in rake and airspeed.  Right: with weight, only the horizontal wing flutters below 24\,m/s.}
+\label{fig:cadmap}
+\end{figure}
+
+\paragraph{Without weight and lift} (Figure~\ref{fig:cadmap}):
+\begin{center}\small
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+ & \multicolumn{2}{c}{$\chi=-35^\circ$} & \multicolumn{2}{c}{$\chi=-22.5^\circ$} & \multicolumn{2}{c}{$\chi=-10^\circ$}\\
+ & moyra & Nastran & moyra & Nastran & moyra & Nastran\\
+\midrule
+locked, divergence [m/s] & 20.6 & 20.8 & 20.1 & 20.3 & 19.9 & 20.1\\
+free, flutter from [m/s] & 10.2 & 10.0 & 10.3 & 10.1 & 10.4 & 10.4\\
+free, divergence [m/s] & 27.1 & 27.4 & 27.1 & 27.3 & 27.0 & 27.2\\
+\bottomrule
+\end{tabular}
+\end{center}
+Rake hardly moves the onset: 10.3\,m/s at $-35^\circ$, 12.6\,m/s at $45^\circ$.
+
+\paragraph{With weight} (rake $-30^\circ$, unless stated).  The weight decides, not the rake:
+\begin{itemize}
+\item \emph{Hanging} from the roof like the last wing: the wingtip is a pendulum, no folding flutter up to 24\,m/s for root incidences of $0^\circ$ and $3^\circ$ and rakes of $-30^\circ$ and $-10^\circ$.  Static instability from 25 to 26\,m/s at $-30^\circ$.
+\item \emph{Horizontal}: at low speed the wingtip hangs down ($-76^\circ$ at 4\,m/s, $-26^\circ$ at 20\,m/s).  Flutter from 22.1\,m/s at $3^\circ$ (21.1 to 24.1\,m/s over the rake) and from about 18\,m/s at $6^\circ$.
+\end{itemize}
+
+\paragraph{What the missing data change} (\code{study.py}, without weight).  Only the material of the spar matters: steel instead of aluminium raises the onset of flutter from 10.3 to 15.6\,m/s and the divergence with locked wingtip from 20.4 to 34.1\,m/s.  Panels 20\,\% lighter or 10\,\% heavier, a wingtip 10\,\% lighter or
+heavier and a damping of 1.5\,\%: onset within 0.2\,m/s, divergence unchanged.
+
+\emph{Limits.}  Attached flow; the joint between inner hinge and spar goes through printed plastic and is softer than assumed here; the clamp at $y=0$ is a guess.
+\clearpage

@@ -2,12 +2,36 @@
 \subsection{A320neo-class wing scaled to the tunnel: continuation in the rake of the wingtip}
 \label{sec:a320}
 \begin{incode}
-\code{Examples/a320\_scaled/}: \code{a320\_data.m} (reads the aircraft of \code{parfor\_paramStudy\_a320neo.m}), \code{a320.py} (model, scaling, export), \code{coco\_a320.m} (continuation), \code{nastran\_a320.m} (reference), \code{plots.py}; tests
+\code{Examples/a320\_scaled/}: \code{a320\_data.m} (planform and masses of the aircraft of \code{parfor\_paramStudy\_a320neo.m}),
+\code{a320\_reduction.m} (its stiffness, out of the Nastran deck), \code{a320.py} (model, scaling, export), \code{coco\_a320.m} (continuation), \code{nastran\_a320.m} (reference), \code{plots.py}; tests
 \code{test\_a320\_scaled.py}, \code{test\_wing\_options.py}.  The aircraft data are not in the repository.
 \end{incode}
 
 \paragraph{Aircraft.}  IFASD-2026-0160, Section 3.2: 45\,m span, wing swept $25^\circ$ forward, folding wingtips from 80\,\% of the span with $10^\circ$ flare, 20\,\% fuel.  Rake $\chi$: the stick of the wingtip keeps its length (4.97\,m) and the wingtip its mass (229\,kg);
 span, sweep of its axis, area, stiffness and mass distribution depend on $\chi$.  In moyra $\chi$ is one parameter that determines all of them (\code{system.link}); its derivative is exact, so COCO can continue in it.
+
+\paragraph{Stiffness out of the Nastran deck: 1D beam reduction} (Figure~\ref{fig:a320reduction}).  The deck (\code{.bdf}) of the aircraft is written for 14 rake angles.  In each one the end of the wingtip is loaded with six unit wrenches in one linear static run (SOL\,101).
+The wing is a chain, so the load in every bay between two nodes of the spar is known.  With the displacements and rotations of both ends, taken in the axes of the bay,
+\begin{equation*}
+\Delta\mathbf u=\begin{bmatrix}\mathbf u_B-\mathbf u_A-\boldsymbol\theta_A\times\mathbf r_{AB}\\ \boldsymbol\theta_B-\boldsymbol\theta_A\end{bmatrix}=\mathbf C\,\mathbf w_B,\qquad
+\begin{bmatrix}GJ&K_{12}&K_{13}\\ K_{12}&EI_x&K_{23}\\ K_{13}&K_{23}&EI_z\end{bmatrix}=L\,\mathbf C_{\theta\theta}^{-1},
+\end{equation*}
+where the six columns of $\Delta\mathbf u$ and $\mathbf w_B$ belong to the six loads (Stodieck et al., AIAA Journal 56(11), 2018; code: \code{ads.structures.bpe.identify}).  The translations give shear stiffness and shear centre.
+\begin{itemize}
+\item 50 bays from the plane of symmetry to the tip.  Each agrees with the beam cards of the deck to $10^{-5}$.  No coupling between bending and torsion, shear centre on the spar ($<10^{-10}$): $EI_x$, $EI_z$ and $GJ$ describe this wing completely, except for shear.
+\item Shear contributes 0.1\,\% to the deflection of the hinge under a force there; the beam of moyra leaves it out.
+\item The connector enters as the sum of $L/EI$ and $L/GJ$ of its bays.  The mass of the wing in the deck agrees with that of the model to 0.1\,kg.
+\item \emph{Trap:} the hubs of \code{identify} are \code{RBE3} elements.  With the spar node as their only node they are singular (Nastran only warns, message 7343): rotations are wrong by $10^{-3}$, and the stiffness of single bays by up to 4\,\%.  Four additional nodes
+around every spar node, attached rigidly, remove the error.
+\end{itemize}
+The deck describes the wing by beams, so the reduction has to return the section data from which the deck was written, and it does: within 0.5\,\% in every bay of the inner wing.  All continuations of this section were computed with both sets of stiffness: no curve of flutter or divergence
+moves by more than 0.12 (degrees of rake, m/s of the aircraft).  The method also applies to a shell model of the wing box, which has no beam cards to read; this was not tried here.
+
+\begin{figure}[ht]
+\centering\includegraphics[width=\linewidth]{a320_reduction.png}
+\caption{Stiffness of the wing out of the Nastran deck.  Left: bays of the reduction (circles) and section data of the wing box (lines).  Middle: their difference.  Right: wingtip at four rake angles; its stiffness is a function of the rake.}
+\label{fig:a320reduction}
+\end{figure}
 
 \paragraph{Scaling} after Gu et al., AIAA 2024-0618, Fig.~3, to a semi-span of 1.2\,m at $\chi=-25^\circ$ and sea-level density: $k=1.2/22.5$, $r=1.225/0.4417$.
 \begin{center}\small
@@ -21,8 +45,8 @@ speed & $\sqrt k=0.231$ & $k=0.0533$\\
 frequency & $1/\sqrt k=4.33$ & 1\\
 $EI$, $GJ$ & $rk^5=1.20\cdot10^{-6}$ & $rk^6=6.38\cdot10^{-8}$\\
 gravity that is needed & 9.81\,m/s$^2$ & \textbf{0.52\,m/s$^2$}\\
-$EI$ at root and hinge [N\,m$^2$] & 395 and 8.0 & 21.1 and 0.43\\
-$GJ$ at root and hinge [N\,m$^2$] & 146 and 2.2 & 7.8 and 0.12\\
+$EI$ at root and hinge [N\,m$^2$] & 404 and 8.1 & 21.5 and 0.43\\
+$GJ$ at root and hinge [N\,m$^2$] & 147 and 2.2 & 7.9 and 0.12\\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -57,8 +81,8 @@ divergence with locked wingtip at $\chi=-25^\circ$ & 52.9\,m/s & 12.2\,m/s & 229
 \label{fig:a320map}
 \end{figure}
 
-\paragraph{With weight and lift.}  Root incidence $4^\circ$, with which the aircraft with free wingtips carries its weight at cruise (no jig twist).  The folded wingtip flutters over a wider range of rake: the forward region now ends at $\chi=3.6^\circ$ instead of $-8.6^\circ$, the aft one begins at
-$20.3^\circ$ instead of $29.8^\circ$.  The band without flutter shrinks from $38^\circ$ to $17^\circ$.  The second flutter region (2.4\,Hz of the aircraft) begins at 253 instead of 297\,m/s.
+\paragraph{With weight and lift.}  Root incidence $4^\circ$, with which the aircraft with free wingtips carries its weight at cruise (no jig twist).  The folded wingtip flutters over a wider range of rake: the forward region now ends at $\chi=3.7^\circ$ instead of $-8.6^\circ$, the aft one begins at
+$20.2^\circ$ instead of $29.8^\circ$.  The band without flutter shrinks from $38^\circ$ to $17^\circ$.  The second flutter region (2.4\,Hz of the aircraft) begins at 253 instead of 297\,m/s.
 
 \begin{figure}[ht]
 \centering\includegraphics[width=\linewidth]{a320_tunnel.png}
@@ -78,12 +102,12 @@ The iso-frequency model is therefore only useful with a device that carries 95\,
 \paragraph{Continuation in the rake at fixed airspeed} (Figure~\ref{fig:a320rake}).  Iso-Froude model at 32.3, 37.0 and 50.8\,m/s, iso-frequency model at 7.47, 8.53 and 11.7\,m/s: 140, 160 and 220\,m/s of the aircraft.  Rake hardly changes the steady state
 (fold angle $21$ to $24^\circ$ at 160\,m/s for $\chi\ge-25^\circ$); it changes its stability.
 \begin{itemize}
-\item \emph{140 m/s}: flutter for $\chi<-2.5^\circ$.  \emph{160 m/s}: flutter for $\chi<0.3^\circ$ and for $20.6^\circ<\chi<46.2^\circ$, stable in between.  \emph{220 m/s}: only for $\chi<-48^\circ$ and $\chi>52.5^\circ$.
+\item \emph{140 m/s}: flutter for $\chi<-2.5^\circ$.  \emph{160 m/s}: flutter for $\chi<0.4^\circ$ and for $20.5^\circ<\chi<46.2^\circ$, stable in between.  \emph{220 m/s}: only for $\chi<-48^\circ$ and $\chi>52.5^\circ$.
 \item At every one of these points the cycles start with zero amplitude on the unstable side (supercritical): there is no jump when the rake crosses them.  But they grow quickly with the rake: at 160\,m/s the wingtip swings between $-2^\circ$ and $47^\circ$ at $\chi=-12^\circ$,
 between $-18^\circ$ and $62^\circ$ at $-25^\circ$ and between $-42^\circ$ and $82^\circ$ at $-50^\circ$.
 Steepest is the start at 220\,m/s and $\chi=52.5^\circ$: one degree more and the wingtip swings between $5^\circ$ and $68^\circ$; beyond $53.7^\circ$ the continuation did not converge.
-\item The cycles between $\chi=20.6^\circ$ and $46.2^\circ$ form a closed branch from one Hopf point to the other.
-\item Both models give the same cycles, with frequencies in the ratio 4.33.  Time integration of the iso-Froude model from a disturbance of $20^\circ$ reproduces them at four points within $0.8^\circ$ of fold angle and 0.3\,\% of the frequency.
+\item The cycles between $\chi=20.5^\circ$ and $46.2^\circ$ form a closed branch from one Hopf point to the other.
+\item Both models give the same cycles, with frequencies in the ratio 4.33.  Time integration of the iso-Froude model from a disturbance of $20^\circ$ reproduces them at four points within $0.8^\circ$ of fold angle and 0.3\,\% of the frequency (done with the section data).
 \end{itemize}
 
 \begin{figure}[ht]

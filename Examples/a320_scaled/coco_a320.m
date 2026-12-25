@@ -10,7 +10,7 @@ function coco_a320(kind,conditions,steps,coco_dir)
 %   'speed'    steady state over the airspeed at the rake of the wing (-25 deg): Hopf points and starting points for the next step
 %   'rake'     steady state over the rake from -60 to 60 deg at fixed airspeeds: where flutter begins and ends
 %   'map'      rake and airspeed: curves of Hopf points, and for the wing without load the curve of static divergence
-%   'cycles'   limit cycles over the rake from the Hopf points of 'rake'
+%   'cycles'   limit cycles over the rake from the Hopf points of 'rake', one worker for every branch if the Parallel Computing Toolbox is there
 %
 % Continuation parameters: chi [deg] and V [m/s], the airspeed of the aircraft for which the model speed U = k_speed*V stands.  Both have the same size in the steps of COCO, for either
 % scaling.  Results are written with the model speed U.
@@ -93,27 +93,30 @@ if any(strcmp(steps,'map'))
 end
 
 if any(strcmp(steps,'cycles'))
-	out = {};
+	job = {};
 	for r = arrayfun(@(d) d.name,dir(fullfile('data','rake_*')),'UniformOutput',false)'
 		o = hopf_points(coco_bd_read(r{1}),J,k,r{1},w0);
-		for i = 1:numel(o.label)
-			run_ = sprintf('cycles_%s_%d',r{1},i);
-			prob = coco_set(settings(coco_prob(),4,[70 0]),'cont','h0',0.1,'NPR',2,'NAdapt',2,'al_max',20,'MaxRes',10,'BP',false);
-			prob = coco_set(prob,'coll','NTST',12,'NTSTMX',30,'TOL',1e-3);  prob = coco_set(prob,'po','bifus','off');
-			try
-				coco(ode_HB2po(prob,'',r{1},o.label(i)),run_,[],1,{'chi','po.period'},[-60 60]);
-			catch err, tell('%s: %s',run_,err.message);
-			end
-			b = coco_bd_read(run_);  c = struct('run',run_,'V',o.V_(i),'chi',[],'period',[],'fold',[],'bend',[]);
-			for l = sort([b{2:end,strcmp(b(1,:),'LAB')}])
-				q = po_read_solution('',run_,l);  X = X_(q.xbp');  [z,f] = shape(p,X,s,q.p,k);
-				c.chi(end+1) = q.p(1);  c.period(end+1) = q.T/w0;  c.fold(:,end+1) = [min(f); max(f)];  c.bend(:,end+1) = [min(z); max(z)];
-			end
-			out{end+1} = c;  j = unique(round(linspace(1,numel(c.chi),8))); %#ok<AGROW>
-			tell('%s%s',run_,sprintf('  %.1f deg: %.2f Hz, fold %.0f to %.0f deg;',[c.chi(j); 1./c.period(j); c.fold(:,j)]));
-			save(file('cycles'),'out')
-		end
+		for i = 1:numel(o.label), job(end+1,:) = {r{1},i,o.label(i),o.V_(i)}; end %#ok<AGROW>
 	end
+	out = cell(1,size(job,1));  work = pwd;  setup = path;
+	parfor j_ = 1:size(job,1)
+		path(setup);  cd(work);  [r,i,label,V] = job{j_,:};
+		run_ = sprintf('cycles_%s_%d',r,i);
+		prob = coco_set(settings(coco_prob(),4,[70 0]),'cont','h0',0.1,'NPR',2,'NAdapt',2,'al_max',20,'MaxRes',10,'BP',false);
+		prob = coco_set(prob,'coll','NTST',12,'NTSTMX',30,'TOL',1e-3);  prob = coco_set(prob,'po','bifus','off');
+		try
+			coco(ode_HB2po(prob,'',r,label),run_,[],1,{'chi','po.period'},[-60 60]);
+		catch err, tell('%s: %s',run_,err.message);
+		end
+		b = coco_bd_read(run_);  c = struct('run',run_,'V',V,'chi',[],'period',[],'fold',[],'bend',[]);
+		for l = sort([b{2:end,strcmp(b(1,:),'LAB')}])
+			q = po_read_solution('',run_,l);  X = X_(q.xbp');  [z,f] = shape(p,X,s,q.p,k);
+			c.chi(end+1) = q.p(1);  c.period(end+1) = q.T/w0;  c.fold(:,end+1) = [min(f); max(f)];  c.bend(:,end+1) = [min(z); max(z)];
+		end
+		out{j_} = c;  j = unique(round(linspace(1,numel(c.chi),8)));
+		tell('%s%s',run_,sprintf('  %.1f deg: %.2f Hz, fold %.0f to %.0f deg;',[c.chi(j); 1./c.period(j); c.fold(:,j)]));
+	end
+	save(file('cycles'),'out')
 end
 end
 

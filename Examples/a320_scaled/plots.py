@@ -1,6 +1,6 @@
 """Figures of the scaled A320neo-class wing.
 
-    python plots.py                 # all of: planform map tunnel rake check (need the results of coco_a320.m; check also data/nastran.json, see nastran_a320.m)
+    python plots.py                 # all of: planform reduction map tunnel rake check (need the results of coco_a320.m; check also data/nastran.json, see nastran_a320.m)
 """
 import json
 import pathlib
@@ -98,6 +98,40 @@ def planform_():
             ax.annotate(LAWS[law], (y0 + 0.55 * (y1 - y0), v[110]), (4, 9), textcoords="offset points", color=RUST if colour is ORANGE else BLUE, fontweight="bold")
         ax.set(xlabel="span [m]", title=title)
     save(fig, "a320_model")
+
+
+def reduction_():
+    """Stiffness out of the Nastran deck: what the unit loads give, bay by bay, against the section data of the wing box, and the wingtip over the rake."""
+    a, fig = CRAFT, plt.figure(figsize=(15.0, 5.2), layout="constrained")
+    axs = fig.subplots(1, 3, width_ratios=(1.25, 1.0, 1.0))
+    r, box = a.reduction[-25], Aircraft(stiffness="sections")
+    d, X = r["raw"], r["X"]
+    span, wing = -(X[1, 1:] + X[1, :-1]) / 2, slice(*r["ends"]["wing"])
+    x = np.linspace(0, 1, 300)
+    for name, key, colour, label in (("EIz", "EIchord", VIOLET, "chordwise bending"), ("EIx", "EIflap", ORANGE, "bending"), ("GJ", "GJ", BLUE, "torsion")):
+        v = np.array(d[key]) / 1e6
+        axs[0].semilogy(a.y0 + x * (a.y1 - a.y0), [box.beam[name](t) / 1e6 for t in x], color=colour, lw=1.6, zorder=3)
+        axs[0].semilogy(span, v, "o", ms=5, mfc="w", mec=colour, mew=1.3, zorder=4)
+        axs[1].plot(span[wing], 100 * (v[wing] / [box.beam[name](t) / 1e6 for t in (span[wing] - a.y0) / (a.y1 - a.y0)] - 1), "o-", color=colour, ms=4, lw=1.4, label=label)
+    for text, y in (("chordwise bending $EI_z$", 3300.0), ("bending $EI_x$", 215.0), ("torsion $GJ$", 17.0)):
+        word(axs[0], text, (10.2 if y > 100 else 7.6, y), INK, fontsize=9.5)
+    axs[0].plot([], [], "o", mfc="w", mec=INK, mew=1.3, label="Nastran deck, six unit loads")
+    axs[0].plot([], [], color=INK, lw=1.6, label="section data of the wing box")
+    axs[0].axvline(a.y1, color=GREY, lw=1.0, ls="--")
+    word(axs[0], "hinge", (a.y1, 5.5e3), GREY, fontsize=9)
+    axs[0].legend(loc="lower left")
+    axs[0].set(xlabel="span of the aircraft [m]", ylabel="stiffness of the aircraft [MN m²]", title="beam reduction, rake $-25°$")
+    axs[1].set(xlabel="span of the aircraft [m]", ylabel="[%]", title="inner wing: deck against section data", ylim=(-1, 1))
+    axs[1].legend(loc="upper center", ncols=3, fontsize=9)
+    for chi, colour, at in ((-60, GREY, (5, -10)), (0, GREY, (4, 6)), (60, GREY, (-30, -14)), (-25, INK, (7, -4))):
+        t = a.reduction[chi]
+        i, j = t["ends"]["tip"]
+        s = np.r_[0, np.cumsum(t["raw"]["L"][i:j])]
+        s, v = (s[1:] + s[:-1]) / 2, np.array(t["raw"]["EIflap"][i:j]) / 1e6
+        axs[2].semilogy(s, v, "o-", ms=4, lw=1.4, color=colour)
+        axs[2].annotate(f"$\\chi={chi}°$", (s[-1], v[-1]), at, textcoords="offset points", color=INK, path_effects=HALO)
+    axs[2].set(xlim=(0, 5.7), xlabel="along the axis of the wingtip [m]", title="wingtip: bending stiffness $EI_x$ [MN m²]")
+    save(fig, "a320_reduction")
 
 
 # ---------------------------------------------------------------------- rake and airspeed
@@ -245,5 +279,5 @@ def check_():
 
 
 if __name__ == "__main__":
-    for step in sys.argv[1:] or ["planform", "map", "tunnel", "rake", "check"]:
-        dict(planform=planform_, map=map_, tunnel=tunnel_, rake=rake_, check=check_)[step]()
+    for step in sys.argv[1:] or ["planform", "reduction", "map", "tunnel", "rake", "check"]:
+        dict(planform=planform_, reduction=reduction_, map=map_, tunnel=tunnel_, rake=rake_, check=check_)[step]()

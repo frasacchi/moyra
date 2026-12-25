@@ -1,4 +1,5 @@
-"""A320neo-class wing scaled to a tunnel model (Examples/a320_scaled).  The aircraft data are not part of the repository: without data/a320.json the tests are skipped."""
+"""A320neo-class wing scaled to a tunnel model (Examples/a320_scaled).  The aircraft data are not part of the repository: without data/a320.json and data/reduction the tests are
+skipped."""
 import pathlib
 import sys
 
@@ -10,7 +11,7 @@ sys.path.insert(0, str(EXAMPLE))
 import a320  # noqa: E402
 
 sys.path.remove(str(EXAMPLE))
-pytestmark = pytest.mark.skipif(not (EXAMPLE / "data" / "a320.json").exists(), reason="aircraft data missing, see a320_data.m")
+pytestmark = pytest.mark.skipif(not all((EXAMPLE / "data" / f).exists() for f in ("a320.json", "reduction/rake_-25.json")), reason="aircraft data missing, see a320_data.m and a320_reduction.m")
 
 
 @pytest.fixture(scope="module", params=["free", "locked"])
@@ -38,6 +39,29 @@ def test_mass_and_wingtip_over_the_rake():
     for t in a.d["tips"]:  # end of the wingtip axis relative to the hinge
         r, d = a.rake(np, float(t["rake"]), a.L), np.ravel(t["d"])
         assert r["L_f"] == pytest.approx(np.hypot(*d[:2]), rel=1e-5) and np.tan(-r["Sweep_f"]) == pytest.approx(d[0] / abs(d[1]), abs=1e-5)
+
+
+def test_stiffness_out_of_the_nastran_decks():
+    """Beam reduction of the decks (six unit loads) against the section data of the wing box from which the decks were written: every bay, all rakes."""
+    deck, box = a320.Aircraft(), a320.Aircraft(stiffness="sections")
+    first = deck.reduction[-25]
+    i, j = first["ends"]["wing"]
+    assert len(deck.reduction) == 14
+    for rake, r in deck.reduction.items():
+        d, X = r["raw"], r["X"]
+        assert max(d["asym"]) < 1e-8 and max(np.abs(d[n]).max() for n in ("PsiF", "PsiC", "SCy", "SCz")) < 1e-8  # reciprocal; no bending-torsion coupling, shear centre on the spar
+        quarter = X[0, [i, j]] - 0.05 * np.array(deck.chord[:2])  # the spar is at 30 % of the chord; x aft, y to the left
+        assert np.degrees(np.arctan2(quarter[1] - quarter[0], X[1, i] - X[1, j])) == pytest.approx(-25.0, abs=0.02)  # quarter chord swept 25 deg forward
+        tip = deck.rake(np, float(rake), deck.L)  # length and direction of the wingtip of the model
+        assert np.hypot(*(X[:2, -1] - X[:2, j])) == pytest.approx(tip["L_f"], rel=1e-5) and (X[0, -1] - X[0, j]) / (X[1, j] - X[1, -1]) == pytest.approx(np.tan(-tip["Sweep_f"]), abs=1e-5)
+        for n in ("EIflap", "EIchord", "GJ"):
+            assert np.allclose(d[n][:j], first["raw"][n][:j], rtol=1e-6)  # the inner wing does not depend on the rake
+    at = (-(first["X"][1, i + 1 : j + 1] + first["X"][1, i:j]) / 2 - deck.y0) / (deck.y1 - deck.y0)
+    for n, key in (("EIx", "EIflap"), ("EIz", "EIchord"), ("GJ", "GJ")):
+        assert np.allclose(first["raw"][key][i:j], [box.beam[n](x) for x in at], rtol=6e-3)
+        assert first["connector"][n] > 0
+    for k in ("k_roll", "k_pitch"):
+        assert deck.connector[k] == pytest.approx(box.connector[k], rel=1e-3)
 
 
 def test_both_models_repeat_the_aircraft(w):

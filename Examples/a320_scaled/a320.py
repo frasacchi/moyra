@@ -3,7 +3,8 @@
     python a320.py                         # scale factors and model data; frequencies, flutter and divergence speeds against the rake
     python a320.py --export free           # compiled/A320_FREE_C for coco_a320.m (needs JAX and MATLAB with a C compiler); also: locked
 
-Data: ``data/a320.json``, written by ``a320_data.m`` from the aircraft of ``parfor_paramStudy_a320neo.m`` (20 % fuel, flare 10 deg).
+Data: ``data/a320.json``, written by ``a320_data.m`` from the aircraft of ``parfor_paramStudy_a320neo.m`` (20 % fuel, flare 10 deg): planform and masses.  Stiffness: ``data/reduction/``,
+written by ``a320_reduction.m``, the 1D beam reduction of the Nastran decks of this aircraft (six unit loads in SOL 101, one deck for every rake).
 
 Two scalings after Gu et al., AIAA 2024-0618, Fig. 3, with the length factor ``k`` and the density ratio ``r``:
 
@@ -42,12 +43,15 @@ UNITS = dict(L_w=(0, 1, 0), c_root=(0, 1, 0), c_hinge=(0, 1, 0), c_tip=(0, 1, 0)
 
 
 class Aircraft:
-    """Full-scale data reduced to the parameters of the model."""
+    """Full-scale data reduced to the parameters of the model.
 
-    def __init__(self, file=HERE / "data" / "a320.json", tip_n_s=8):
+    ``stiffness``: ``"deck"``, bending and torsion out of the beam reduction of the Nastran decks, or ``"sections"``, from the areas and moments of inertia of the wing box."""
+
+    def __init__(self, file=HERE / "data" / "a320.json", tip_n_s=8, stiffness="deck"):
         if not file.exists():
             raise FileNotFoundError(f"{file} is missing: run a320_data.m first")
         d = self.d = json.loads(file.read_text())
+        self.reduction = {t["rake"]: self._reduction(file.parent, t["rake"]) for t in d["tips"]} if stiffness == "deck" else None
         col = lambda v: np.ravel(v).astype(float)
         inner, wing = d["beams"]
         self.semispan, self.rho = d["semispan"], d["rho"]
@@ -65,6 +69,10 @@ class Aircraft:
         mean = lambda key: 1 / np.trapezoid(1 / np.interp(e, col(inner["eta"]), col(inner[key])), e)
         m = np.trapezoid(np.interp(e, col(inner["eta"]), col(inner["A"])), e) * inner["rho"] * y0 + sum(q["m"] for q in d["lumps"] if q["on"].startswith("Wing_Connector") and q["name"][:4] == "ribs")
         self.connector = dict(L_c=y0, k_roll=mean("Iflap") * inner["E"] / y0, k_pitch=mean("J") * inner["G"] / y0, m_b=m, I_b=np.array([m * y0**2 / 12, 0.05 * m, m * y0**2 / 12, 0, 0, 0]))
+        if self.reduction:
+            r = self.reduction[-25]
+            self.beam = {n: r["wing"][n] for n in self.beam}
+            self.connector.update(k_roll=1 / r["connector"]["EIx"], k_pitch=1 / r["connector"]["GJ"])
         # ---- ribs, secondary masses and fuel spread over the span, everything else lumped
         smear, lumps = [], {}
         for name in ("ribs", "wing_fuel"):
@@ -83,6 +91,28 @@ class Aircraft:
         self.rho_w = lambda x: area(x) + float(sum(self._spread(v, y0 + x * (y1 - y0), np.cos(self.sweep)) for v in smear))
         self.chord = (*wing["chord"], 1.42308)  # root, hinge, tip
         self._tip(*gauss_points(tip_n_s))
+
+    @staticmethod
+    def _reduction(folder, rake):
+        """Bays of the beam reduction of one deck: stiffness of wing and wingtip as functions of the fraction of their length, compliance ``sum(L / EI)`` of the connector.
+
+        A bay gives the mean compliance between two nodes, which belongs to its centre; between the centres the logarithm of the stiffness is linear."""
+        file = folder / "reduction" / f"rake_{rake:.0f}.json"
+        if not file.exists():
+            raise FileNotFoundError(f"{file} is missing: run a320_reduction.m first")
+        d = json.loads(file.read_text())
+        L, ends = np.array(d["L"]), {"connector": (0, d["root"] - 1), "wing": (d["root"] - 1, d["hinge"] - 1), "tip": (d["hinge"] - 1, len(d["L"]))}
+        EI = {"EIx": np.array(d["EIflap"]), "EIz": np.array(d["EIchord"]), "GJ": np.array(d["GJ"])}
+
+        def curve(v, length):
+            at = (np.cumsum(length) - length / 2) / length.sum()
+            v = np.log(v)
+            at_, v_ = np.r_[0, at, 1], np.r_[v[0] - at[0] * (v[1] - v[0]) / (at[1] - at[0]), v, v[-1] + (1 - at[-1]) * (v[-1] - v[-2]) / (at[-1] - at[-2])]
+            return lambda x: np.exp(np.interp(x, at_, v_))
+
+        out = {part: {n: curve(v[i:j], L[i:j]) for n, v in EI.items()} for part, (i, j) in ends.items() if part != "connector"}
+        i, j = ends["connector"]
+        return dict(out, connector={n: float(np.sum(L[i:j] / v[i:j])) for n, v in EI.items()}, X=np.array(d["X"]), ends=ends, raw=d)
 
     @staticmethod
     def _spread(v, at, k):
@@ -106,7 +136,8 @@ class Aircraft:
             mu = beam + sum(self._spread(np.c_[y[k], m[k]], x, 1.0) for k in (slice(0, 7), slice(7, None)))  # ribs; correction to the same mass for every rake
             c = np.linalg.solve([[w @ mu, w @ (mu * x)], [w @ (mu * x), w @ (mu * x * x)]], [1.0, centre])  # exact mass and centre of mass
             rows.append((np.sin(np.radians(t["rake"])), dx, abs(dy), total, centre))
-            prop.append((mu * (c[0] + c[1] * x), t["E"] * at(t["Iflap"]), t["E"] * at(t["Ichord"]), t["G"] * at(t["J"]), t["rho"] * (at(t["Iflap"]) + at(t["Ichord"]))))
+            EI = [self.reduction[t["rake"]]["tip"][n](x) for n in ("EIx", "EIz", "GJ")] if self.reduction else [t["E"] * at(t["Iflap"]), t["E"] * at(t["Ichord"]), t["G"] * at(t["J"])]
+            prop.append((mu * (c[0] + c[1] * x), *EI, t["rho"] * (at(t["Iflap"]) + at(t["Ichord"]))))
         r, prop = self.tip_table, self.tip_prop = np.array(rows), np.array(prop)  # (rake, property, Gauss point)
         self.stick = float(np.mean(r[:, 2] / np.sqrt(1 - r[:, 0] ** 2)))
         self.shift = float(np.mean(self.stick * r[:, 0] - r[:, 1]))
@@ -153,8 +184,8 @@ class Wing:
 
     Torsion needs five shape functions: the torsional stiffness falls by a factor of 65 from root to hinge, so that the wing twists mostly near the hinge."""
 
-    def __init__(self, locked, n_theta=6, n_psi=3, n_phi=5, tip=(2, 2, 1), n_wing=12, n_tip=6, n_connector=1, n_s=12, tip_n_s=8, zeta=0.012, bound=True):
-        a = self.aircraft = Aircraft(tip_n_s=tip_n_s)
+    def __init__(self, locked, n_theta=6, n_psi=3, n_phi=5, tip=(2, 2, 1), n_wing=12, n_tip=6, n_connector=1, n_s=12, tip_n_s=8, zeta=0.012, bound=True, stiffness="deck"):
+        a = self.aircraft = Aircraft(tip_n_s=tip_n_s, stiffness=stiffness)
         self.locked = locked
         strips = graded_strips(n_wing, n_tip, a.stick / a.L)
         self.ae = ae = ffwt_aeroelastic(*strips, n_theta=n_theta, n_psi=n_psi, n_phi=n_phi, n_s=n_s, locked=locked, distributed=True, masses=dict(sorted(a.at.items())),

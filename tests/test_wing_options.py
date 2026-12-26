@@ -78,3 +78,24 @@ def test_connector_and_link():
     assert np.array_equal(direct, ae.rhs(X))  # the stored values are those of the link
     with pytest.raises(ValueError):
         ae.system.link("L_w", 1.0, lambda xp, v: {})
+
+
+def test_lump_with_full_inertia_equals_its_points():
+    """A lump with the full inertia tensor, on the wing and on the flexible wingtip, moves as the four point masses it consists of."""
+    rng = np.random.default_rng(3)
+    build = lambda masses, tip: ffwt_aeroelastic(3, 2, connector=True, bound=True, masses=masses, tip_masses=tip, **{**WING, "tip": (1, 1, 1), "tip_n_s": 4})
+    names = [f"{b}{i}" for b in "wt" for i in range(4)]
+    points = build({n: 0.6 for n in names[:4]}, {n: 0.4 for n in names[4:]})
+    lumps = build({"w": (0.6, 6)}, {"t": (0.4, 6)})
+    for b in "wt":
+        m, X = rng.uniform(0.1, 0.5, 4), rng.uniform(-0.1, 0.1, (4, 3))
+        for i in range(4):
+            points.set_values(**{f"m_{b}{i}": m[i], f"X_{b}{i}": X[i]})
+        c = m @ X / m.sum()
+        J = sum(q * ((x - c) @ (x - c) * np.eye(3) - np.outer(x - c, x - c)) for q, x in zip(m, X))
+        lumps.set_values(**{f"m_{b}": m.sum(), f"X_{b}": c, f"I_{b}": [J[0, 0], J[1, 1], J[2, 2], J[0, 1], J[0, 2], J[1, 2]]})
+    X0 = 0.2 * rng.standard_normal(points.nX)
+    for ae in (points, lumps):
+        ae.set_values(U_inf=20.0, Sweep_w=0.4, Sweep_f=0.7, Lambda=-0.17, Aoa=0.05)
+    a, b = points.rhs(X0), lumps.rhs(X0)
+    assert np.abs(a - b).max() < 1e-9 * np.abs(a).max()

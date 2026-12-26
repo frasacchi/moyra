@@ -355,6 +355,27 @@ Milling errors now weigh as much as the rest: all walls 0.05\,mm thicker or thin
 \label{fig:hbar}
 \end{figure}
 
+\paragraph{Wing built in Onshape and tested again} (\code{b2\_model.py}; document VFWFWT, branch B2).  The parametric features of the last tunnel wing (branch B1: nine panels with covers, hinge panel, inner hinge, rake joint with pivot and locking bolt) with the planform of the scaled aircraft: quarter chord swept $25^\circ$ forward,
+flare $10^\circ$, chords 269.8\,mm at the wall, 93.5 at the hinge, 75.9 at the tip, NACA\,0014 as before.  The spar runs straight from the wall to the hinge, the unswept connector of the aircraft is left out: flat bar with pockets, width 50 to 29, height 18.5 to 7.0, rails 6.6 to 1.8, web 6.7 to 1.8\,mm (bending and torsion within
+6\,\%), flat root $50\times12\times88$\,mm for the clamp, last 66\,mm a 4\,mm plate for the hinge panel.  No engine, no landing gear.
+
+All parts enter moyra one by one with mass, centre of mass and full inertia tensor.  For this lumped masses may now have products of inertia (\code{masses=\{name: (xi, 6)\}}) and sit on the wingtip (\code{tip\_masses}); a lump then moves exactly like the point masses it consists of (test).  Ballast of 24 to 284\,g per panel, 8 to 26\,mm
+ahead of the spar line, gives the inner wing the mass of the aircraft; only the centre of mass of panel 9 stays 5\,mm behind the spar line.  Flutter hanging, $4^\circ$ incidence, for the settings of the joint (leading-edge sweep of the wingtip):
+\begin{center}\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+wingtip & mass [g] & $-10^\circ$ to $-25^\circ$ & $-30^\circ$, $-35^\circ$\\
+\midrule
+point masses on the axis, as the scaled aircraft & 96 & none & from 36.6, 35.4\,m/s\\
+as drawn, spar in aluminium & 180 & from 35.4--35.7\,m/s & from 35.4, 35.6\,m/s\\
+as drawn, spar in carbon & 156 & from 34.4--34.9\,m/s & from 34.5, 34.6\,m/s\\
+as drawn, spar in PLA & 150 & from 34.3--34.9\,m/s & from 34.2, 34.1\,m/s\\
+\bottomrule
+\end{tabular}
+\end{center}
+With the rake joint the wingtip is too heavy, and the influence of the rake disappears.  The same parts scaled to 96\,g and balanced on the spar show it again: no flutter at $-10^\circ$, flutter from 34 to 45\,m/s at $-30^\circ$.  Neither the pitch inertia of the shells nor the stiffness of the wingtip spar changes this; 110\,g with the
+centre of mass 102\,mm from the hinge is still too much.  What counts is the mass far from the hinge axis.
+
 \paragraph{Continuation in the rake at fixed airspeed} (Figure~\ref{fig:a320rake}).  Iso-Froude model at 32.3, 37.0 and 50.8\,m/s, iso-frequency model at 7.47, 8.53 and 11.7\,m/s: 140, 160 and 220\,m/s of the aircraft.  Rake hardly changes the steady state
 (fold angle $21$ to $24^\circ$ at 160\,m/s for $\chi\ge-25^\circ$); it changes its stability.
 \begin{itemize}

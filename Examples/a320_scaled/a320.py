@@ -185,22 +185,24 @@ class Wing:
 
     Torsion needs five shape functions: the torsional stiffness falls by a factor of 65 from root to hinge, so that the wing twists mostly near the hinge."""
 
-    def __init__(self, locked, n_theta=6, n_psi=3, n_phi=5, tip=(2, 2, 1), n_wing=12, n_tip=6, n_connector=1, n_s=12, tip_n_s=8, zeta=0.012, bound=True, stiffness="deck"):
+    def __init__(self, locked, n_theta=6, n_psi=3, n_phi=5, tip=(2, 2, 1), n_wing=12, n_tip=6, n_connector=1, n_s=12, tip_n_s=8, zeta=0.012, bound=True, stiffness="deck", masses=None, tip_masses=None):
         a = self.aircraft = Aircraft(tip_n_s=tip_n_s, stiffness=stiffness)
         self.locked = locked
         strips = graded_strips(n_wing, n_tip, a.stick / a.L)
-        self.ae = ae = ffwt_aeroelastic(*strips, n_theta=n_theta, n_psi=n_psi, n_phi=n_phi, n_s=n_s, locked=locked, distributed=True, masses=dict(sorted(a.at.items())),
+        self.ae = ae = ffwt_aeroelastic(*strips, n_theta=n_theta, n_psi=n_psi, n_phi=n_phi, n_s=n_s, locked=locked, distributed=True, masses=masses or dict(sorted(a.at.items())), tip_masses=tip_masses,
                                           tip=tip, tip_n_s=tip_n_s, bound=bound, connector=True, n_connector=n_connector)
         w = -a.sweep  # rotation about z (up): negative for aft sweep
         turn = np.array([[np.cos(w), np.sin(w), 0], [-np.sin(w), np.cos(w), 0], [0, 0, 1.0]])  # world to section axes
         ae.system.set_distribution("wing_R", rho=a.rho_w, Irot=[lambda x: 0.02 * a.polar(x), a.polar, a.polar], **a.beam)
         ae.set_values(L_w=a.L, c_root=a.chord[0], c_hinge=a.chord[1], c_tip=a.chord[2], x_ea=0.3, Sweep_w=w, Lambda=-FLARE, g_v=(0, 0, -1), g=0.0, Aoa=0.0, rho_inf=a.rho, a_inf=INCOMPRESSIBLE, **a.tip, **a.connector)
         for n, (m, X, I) in a.lumps.items():
-            ae.set_values(**{f"m_{n}": m, f"X_{n}": turn @ X, f"I_{n}": np.diag(turn @ I @ turn.T)})
+            if not hasattr(ae.p, f"m_{n}"):
+                continue  # the wing was asked for with other masses
+            ae.set_values(**{f"m_{n}": m, f"X_{n}": turn @ X, f"I_{n}": np.r_[np.diag(turn @ I @ turn.T), np.zeros(len(getattr(ae.p, f"I_{n}").value) - 3)]})
         ae.system.link("rake", -25.0, a.rake, uses=("L_w",), comment="rake of the wingtip chi [deg], aft positive; determines L_f, Sweep_f and the dist_..._f")
         self.f0 = ae.set_modal_damping(zeta, weightless=True) if zeta else None
         self.C0 = ae.C_s.copy()
-        self.values = {k: np.array(getattr(ae.p, k).value, dtype=float) for k in UNITS}
+        self.values = {k: np.array(getattr(ae.p, k).value, dtype=float) for k in UNITS if hasattr(ae.p, k)}
         self.values["g"] = np.array(G)
 
     def set(self, law="full", gravity="none", mount="horizontal", Aoa=0.0, rake=-25.0, **scale):
@@ -208,7 +210,7 @@ class Wing:
         the lift) or ``"hanging"`` (weight along the span)."""
         f = self.factor = factors(law, aircraft=self.aircraft, **scale)
         k = lambda u: f["mass"] ** u[0] * f["length"] ** u[1] * (f["length"] / f["speed"]) ** u[2]
-        v = {n: self.values[n] * k(UNITS[n]) for n in UNITS}
+        v = {n: self.values[n] * k(UNITS[n]) for n in self.values}
         v["g"] = {"none": 0.0, "scaled": v["g"], "tunnel": G}[gravity]
         self.ae.set_values(**v, Aoa=Aoa, rake=rake, g_v=dict(horizontal=(0, 0, -1), hanging=(0, 1, 0))[mount])
         self.ae.C_s = self.C0 * k((1, 2, -1))

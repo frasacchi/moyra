@@ -290,7 +290,8 @@ class SymbolicBeam(SymbolicBody):
         properties should be smooth in ``xi``; use ``masses`` for concentrated ones.
     cg : the centre of mass of the sections is off the beam (elastic) axis by ``Xcg_<params>`` = (chordwise, 0, normal).
     masses : ``{name: xi}`` lumped masses fixed to the section at the span fraction ``xi``: parameters ``m_<name>``, ``X_<name>``
-        (offset from the beam axis, section axes) and ``I_<name>`` (Ixx, Iyy, Izz about its own centre of mass).
+        (offset from the beam axis, section axes) and ``I_<name>`` (Ixx, Iyy, Izz about its own centre of mass).  ``{name: (xi, 6)}``: full
+        inertia tensor, ``I_<name>`` = (Ixx, Iyy, Izz, Ixy, Ixz, Iyz), entries of the matrix.
     mirror : the beam is the mirror image (chord axis reversed) of the one described by the parameters; curvature is an axial vector,
         so ``EI12`` changes sign, as do the chordwise offsets.
     """
@@ -353,10 +354,12 @@ class SymbolicBeam(SymbolicBody):
         stiff = [sp.Matrix([[EIx[i], 0, EI12[i]], [0, GJ[i], 0], [EI12[i], 0, EIz[i]]]) for i in range(N)]
         lumped = []
         for name, xi in self.masses.items():
+            xi, components = xi if isinstance(xi, tuple) else (xi, 3)
             m = _symbol(p, f"m_{name}", 0.0, f"lumped mass at xi = {xi:g}")
             X = mir * _vector(p, f"X_{name}", [0, 0, 0], "its offset from the beam axis, section axes")
-            I = _vector(p, f"I_{name}", [0, 0, 0], "Ixx Iyy Izz about its own centre of mass")
-            lumped.append((float(xi), m, X, sp.diag(*I)))
+            I = _vector(p, f"I_{name}", [0] * components, "Ixx Iyy Izz about its own centre of mass" + (", Ixy Ixz Iyz" if components == 6 else ""))
+            tensor = sp.diag(*I) if components == 3 else mir * sp.Matrix([[I[0], I[3], I[4]], [I[3], I[1], I[5]], [I[4], I[5], I[2]]]) * mir
+            lumped.append((float(xi), m, X, tensor))
         return rho, [sp.diag(*Irot) * dI[i] for i in range(N)], d, stiff, lumped
 
     # ------------------------------------------------------------------ equations of motion
@@ -1235,7 +1238,7 @@ def _Rz(angle):
 
 
 def ffwt_system(n_theta=4, n_psi=2, n_phi=2, n_s=12, sides=("R",), clamped=True, spring=True, offset=False, verbose=False,
-                minimal=False, locked=False, distributed=False, cg=False, masses=None, support=None, support_spring=False, tip=None, tip_n_s=8, connector=False):
+                minimal=False, locked=False, distributed=False, cg=False, masses=None, support=None, support_spring=False, tip=None, tip_n_s=8, connector=False, tip_masses=None):
     """Flexible wing(s) with a rigid or flexible folding wingtip on a flared hinge, with adjustable wing and wingtip sweep.
 
     World axes: ``x`` along the freestream direction, ``y`` towards the right wing tip, ``z`` normal to the wing.  The left wing
@@ -1267,7 +1270,7 @@ def ffwt_system(n_theta=4, n_psi=2, n_phi=2, n_s=12, sides=("R",), clamped=True,
     for the slope due to a force.  One wing only.
 
     ``tip``: numbers of shape functions ``(n_theta, n_psi, n_phi)`` of a flexible wingtip with ``tip_n_s`` Gauss points: a second beam with the parameters
-    ``L_f, rho_f, EIx_f, GJ_f, ...`` and spanwise distributions, in place of ``m_f, X_f, I_f``.
+    ``L_f, rho_f, EIx_f, GJ_f, ...`` and spanwise distributions, in place of ``m_f, X_f, I_f``.  ``tip_masses``: lumped masses on it, as ``masses`` on the wing.
 
     ``locked``: hinge locked at zero fold, ``True`` or the locked sides, e.g. ``("L",)``.  ``distributed, cg, masses``: see :class:`SymbolicBeam`; chordwise offsets are positive along
     ``+x`` for the right wing.
@@ -1306,7 +1309,7 @@ def ffwt_system(n_theta=4, n_psi=2, n_phi=2, n_s=12, sides=("R",), clamped=True,
         if tip is None:
             outer = SymbolicRigidBody(f"fwt_{s}", mirror=mirror)
         else:
-            outer = SymbolicBeam(f"fwt_{s}", *tip, n_s=tip_n_s, params="f", clamped=False, mirror=not right, distributed=True)
+            outer = SymbolicBeam(f"fwt_{s}", *tip, n_s=tip_n_s, params="f", clamped=False, mirror=not right, distributed=True, masses=tip_masses)
         bodies += [wing, outer]
         if support is not None:
             joints.append(SymbolicJoint(f"root_{s}", "clamp", fuselage, wing, atB="root", offsetA=middle, R_rest=pitch.T * R0 if connector else R0))

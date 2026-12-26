@@ -4,6 +4,8 @@
     python h_bar.py --check         # flutter and divergence with it, also with milling errors
     python h_bar.py --draw          # results/a320_h_bar_A4.png
 
+The bar that is built is straight-tapered and has other dimensions, because it reaches straight from the wall to the hinge: ``BAR`` in b2_model.py.
+
 Height straight from 18 mm at the root to 7 mm at the hinge; width, rails and web fitted at 17 stations.  Torsion constant from the Saint-Venant problem on a grid, not from the formula for thin walls.
 """
 import sys

@@ -129,6 +129,27 @@ def test_bar_with_pockets_has_all_stiffnesses():
     assert h_bar.clearance(final)[0] > 0.8
 
 
+def test_wing_from_onshape():
+    """Branch B2: with ballast the inner wing has the mass of the scaled aircraft without engine and gear, balanced on the spar except for the last panel; spar within 7 % of the scaled stiffness."""
+    sys.path.insert(0, str(EXAMPLE))
+    import b2_model as b
+    import h_bar
+
+    sys.path.remove(str(EXAMPLE))
+    if not (EXAMPLE / "data" / "b2_cad.txt").exists():
+        pytest.skip("masses of the CAD are not in the repository")
+    bodies, _ = b.inner()
+    for j, (y0, y1) in enumerate(b.ENDS, 1):
+        m, c, inertia = bodies[f"p{j}"][1]
+        bar = np.mean([b.bar_mass(y / b.HINGE_Y) for y in np.linspace(y0, y1 + 3, 20)]) * (y1 + 3 - y0) / np.cos(b.SWEEP)
+        assert m + bar == pytest.approx(b.wanted(y0 if j > 1 else 0.0, y1 + 3), rel=1e-6)
+        assert abs((c[:2] - np.array([np.tan(b.SWEEP) * (y0 + y1) / 2, (y0 + y1) / 2])) @ b.AFT) < (1.0 if j < 9 else 5.0)  # mm; panel 9 has too little ballast to be balanced
+        assert (np.linalg.eigvalsh(inertia) > 0).all()
+    k0 = b.K * b.A.y0
+    for y in (200.0, 400.0, 600.0, 800.0):
+        np.testing.assert_allclose(b.bar_stiffness(y / b.HINGE_Y)[:2], h_bar.demanded((y - k0) / (960.0 - k0))[:2], rtol=0.07)
+
+
 def test_both_models_repeat_the_aircraft(w):
     """Loaded steady state and eigenvalues of the exact, nonlinear model: the same shape, frequencies in the ratio of the scale factors."""
     ae, V, base = w.ae, 170.0, None

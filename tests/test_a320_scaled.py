@@ -115,16 +115,18 @@ def test_hinge_fits_into_the_wing():
     assert fork < 78.0 and tip < 10.0
 
 
-def test_bar_with_pockets_has_both_stiffnesses():
-    """Torsion constant against the series solutions; bending and torsion of the straight-tapered bar within 7 % of the scaled aircraft; the rails stay inside of the wing."""
+def test_bar_with_pockets_has_all_stiffnesses():
+    """Torsion constant against the series solutions; all three stiffnesses of the fitted bar within 2 % of the scaled aircraft, also between the stations; next to the hinge softer by the wanted factors; the rails stay inside of the wing."""
     sys.path.insert(0, str(EXAMPLE))
     import h_bar
+    import hinge  # noqa: F401, used by h_bar.clearance
 
     sys.path.remove(str(EXAMPLE))
     assert h_bar.torsion(10, 10, 2.5, 9.99999) == pytest.approx(1405.8, rel=1e-3) and h_bar.torsion(20, 10, 5, 9.99999) == pytest.approx(4573.6, rel=1e-3)
-    for x in (0.0, 0.25, 0.5, 0.75, 1.0):
-        np.testing.assert_allclose(h_bar.stiffness(x)[:2], h_bar.demanded(x)[:2], rtol=0.07)
-    assert h_bar.clearance()[1] > 0.8
+    assert max(h_bar.errors(lambda x: h_bar.section(x, h_bar.fit(False)))) < 2.0
+    final = h_bar.fit()
+    np.testing.assert_allclose(h_bar.of(h_bar.section(0.875, final)) / h_bar.demanded(0.875), h_bar.SOFTER[1], rtol=0.02)
+    assert h_bar.clearance(final)[0] > 0.8
 
 
 def test_both_models_repeat_the_aircraft(w):
